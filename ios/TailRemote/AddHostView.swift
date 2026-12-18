@@ -4,6 +4,7 @@ struct AddHostView: View {
     @EnvironmentObject private var model: AppModel
     @Environment(\.dismiss) private var dismiss
     @State private var showScanner = false
+    @State private var dismissAfterScanner = false
 
     var body: some View {
         NavigationStack {
@@ -34,12 +35,17 @@ struct AddHostView: View {
                     }
                 }
             }
-            .sheet(isPresented: $showScanner) {
+            .sheet(isPresented: $showScanner, onDismiss: {
+                if dismissAfterScanner {
+                    dismissAfterScanner = false
+                    dismiss()
+                }
+            }) {
                 QRScannerScreen { code in
                     guard HostURL.normalize(code) != nil else { return false }
                     model.connect(urlString: code)
+                    dismissAfterScanner = true
                     showScanner = false
-                    dismiss()
                     return true
                 }
             }

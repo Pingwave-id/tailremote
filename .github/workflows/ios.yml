@@ -112,14 +112,14 @@ jobs:
           security default-keychain -d user -s "$KEYCHAIN_PATH"
           security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
           rm -f "$CERT_PATH"
+          security cms -D -i "$PROFILE_PATH" > "$RUNNER_TEMP/ios_profile.plist"
+          PROFILE_UUID=$(/usr/libexec/PlistBuddy -c 'Print :UUID' "$RUNNER_TEMP/ios_profile.plist")
           for dir in \
             "$HOME/Library/MobileDevice/Provisioning Profiles" \
             "$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles"; do
             mkdir -p "$dir"
-            cp "$PROFILE_PATH" "$dir/"
+            cp "$PROFILE_PATH" "$dir/${PROFILE_UUID}.mobileprovision"
           done
-          security cms -D -i "$PROFILE_PATH" > "$RUNNER_TEMP/ios_profile.plist"
-          PROFILE_UUID=$(/usr/libexec/PlistBuddy -c 'Print :UUID' "$RUNNER_TEMP/ios_profile.plist")
           echo "profile_uuid=${PROFILE_UUID}" >> "$GITHUB_OUTPUT"
           security find-identity -v -p codesigning
 
