@@ -46,14 +46,14 @@ struct ViewerScreen: View {
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             }
-            if let loadError {
+            if let message = loadError {
                 VStack(spacing: 14) {
                     Image(systemName: "wifi.exclamationmark")
                         .font(.system(size: 36))
                         .foregroundStyle(.secondary)
                     Text("Couldn't reach \(host.name)")
                         .font(.headline)
-                    Text(loadError)
+                    Text(message)
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                         .multilineTextAlignment(.center)
@@ -256,7 +256,7 @@ private struct TailRemoteWebView: UIViewRepresentable {
         private func report(_ error: Error) {
             let nsError = error as NSError
             if nsError.domain == NSURLErrorDomain && nsError.code == NSURLErrorCancelled { return }
-            if nsError.domain == WebKitErrorDomain && nsError.code == 102 { return }
+            if nsError.domain == "WebKitErrorDomain" && nsError.code == 102 { return }
             onFail(error.localizedDescription)
         }
     }
