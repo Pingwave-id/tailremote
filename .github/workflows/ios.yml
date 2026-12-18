@@ -1,0 +1,197 @@
+name: iOS
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - 'ios/**'
+      - '.github/workflows/ios.yml'
+  pull_request:
+    branches:
+      - main
+    paths:
+      - 'ios/**'
+      - '.github/workflows/ios.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-ios:
+    name: Build iOS
+    runs-on: macos-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Select newest stable Xcode
+        run: |
+          BEST=$(ls -d /Applications/Xcode_*.app 2>/dev/null | grep -viE 'beta|rc' | sort -V | tail -n 1 || true)
+          if [[ -n "$BEST" && -d "$BEST/Contents/Developer" ]]; then
+            sudo xcode-select -s "$BEST/Contents/Developer"
+          fi
+          xcodebuild -version
+
+      - name: Install XcodeGen
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: '1'
+          HOMEBREW_NO_INSTALL_CLEANUP: '1'
+        run: |
+          if ! command -v xcodegen >/dev/null 2>&1; then
+            brew install xcodegen
+          fi
+          xcodegen --version
+
+      - name: Generate Xcode project
+        working-directory: ios
+        run: xcodegen generate
+
+      - name: Run unit tests
+        run: |
+          set -euo pipefail
+          UDID=$(xcrun simctl list devices available \
+            | grep -E '^[[:space:]]+iPhone' \
+            | head -n 1 \
+            | sed -E 's/.*\(([0-9A-Fa-f-]{36})\).*/\1/')
+          if [[ -z "$UDID" ]]; then
+            echo "::error::No available iPhone simulator found."
+            exit 1
+          fi
+          echo "Using iPhone simulator $UDID"
+          xcodebuild test \
+            -project ios/TailRemote.xcodeproj \
+            -scheme TailRemote \
+            -destination "platform=iOS Simulator,id=$UDID" \
+            -derivedDataPath build/DerivedData
+
+      - name: Check signing secrets
+        id: signing
+        env:
+          IOS_CERT_P12: ${{ secrets.IOS_CERT_P12 }}
+          IOS_CERT_PASSWORD: ${{ secrets.IOS_CERT_PASSWORD }}
+          IOS_PROVISIONING_PROFILE: ${{ secrets.IOS_PROVISIONING_PROFILE }}
+          IOS_TEAM_ID: ${{ secrets.IOS_TEAM_ID }}
+        run: |
+          if [[ "$GITHUB_EVENT_NAME" != "pull_request" \
+            && -n "$IOS_CERT_P12" \
+            && -n "$IOS_CERT_PASSWORD" \
+            && -n "$IOS_PROVISIONING_PROFILE" \
+            && -n "$IOS_TEAM_ID" ]]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::iOS signing secrets not configured (or pull request); building an unsigned IPA."
+          fi
+
+      - name: Import signing certificate and provisioning profile
+        if: steps.signing.outputs.enabled == 'true'
+        id: signing_setup
+        env:
+          IOS_CERT_P12: ${{ secrets.IOS_CERT_P12 }}
+          IOS_CERT_PASSWORD: ${{ secrets.IOS_CERT_PASSWORD }}
+          IOS_PROVISIONING_PROFILE: ${{ secrets.IOS_PROVISIONING_PROFILE }}
+        run: |
+          set -euo pipefail
+          CERT_PATH="$RUNNER_TEMP/ios_cert.p12"
+          PROFILE_PATH="$RUNNER_TEMP/ios_profile.mobileprovision"
+          KEYCHAIN_PATH="$RUNNER_TEMP/ios_signing.keychain-db"
+          KEYCHAIN_PASSWORD="$(openssl rand -hex 24)"
+          printf '%s' "$IOS_CERT_P12" | base64 --decode -o "$CERT_PATH"
+          printf '%s' "$IOS_PROVISIONING_PROFILE" | base64 --decode -o "$PROFILE_PATH"
+          security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
+          security set-keychain-settings -lut 21600 "$KEYCHAIN_PATH"
+          security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
+          security import "$CERT_PATH" -P "$IOS_CERT_PASSWORD" -A -t cert -f pkcs12 -k "$KEYCHAIN_PATH"
+          security list-keychain -d user -s "$KEYCHAIN_PATH"
+          security default-keychain -d user -s "$KEYCHAIN_PATH"
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
+          rm -f "$CERT_PATH"
+          for dir in \
+            "$HOME/Library/MobileDevice/Provisioning Profiles" \
+            "$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles"; do
+            mkdir -p "$dir"
+            cp "$PROFILE_PATH" "$dir/"
+          done
+          security cms -D -i "$PROFILE_PATH" > "$RUNNER_TEMP/ios_profile.plist"
+          PROFILE_UUID=$(/usr/libexec/PlistBuddy -c 'Print :UUID' "$RUNNER_TEMP/ios_profile.plist")
+          echo "profile_uuid=${PROFILE_UUID}" >> "$GITHUB_OUTPUT"
+          security find-identity -v -p codesigning
+
+      - name: Archive unsigned app
+        if: steps.signing.outputs.enabled != 'true'
+        run: |
+          set -euo pipefail
+          xcodebuild archive \
+            -project ios/TailRemote.xcodeproj \
+            -scheme TailRemote \
+            -configuration Release \
+            -destination 'generic/platform=iOS' \
+            -archivePath build/TailRemote.xcarchive \
+            -derivedDataPath build/DerivedData \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO
+
+      - name: Archive signed app
+        if: steps.signing.outputs.enabled == 'true'
+        env:
+          IOS_TEAM_ID: ${{ secrets.IOS_TEAM_ID }}
+        run: |
+          set -euo pipefail
+          xcodebuild archive \
+            -project ios/TailRemote.xcodeproj \
+            -scheme TailRemote \
+            -configuration Release \
+            -destination 'generic/platform=iOS' \
+            -archivePath build/TailRemote.xcarchive \
+            -derivedDataPath build/DerivedData \
+            CODE_SIGN_STYLE=Manual \
+            DEVELOPMENT_TEAM="$IOS_TEAM_ID" \
+            PROVISIONING_PROFILE_SPECIFIER="${{ steps.signing_setup.outputs.profile_uuid }}" \
+            CODE_SIGN_IDENTITY="Apple Development"
+
+      - name: Package IPA
+        id: package
+        run: |
+          set -euo pipefail
+          VERSION=$(sed -n 's/^[[:space:]]*MARKETING_VERSION:[[:space:]]*"\{0,1\}\([^"]*\)"\{0,1\}$/\1/p' ios/project.yml | head -n 1)
+          if [[ -z "$VERSION" ]]; then
+            echo "::error::Could not read MARKETING_VERSION from ios/project.yml"
+            exit 1
+          fi
+          APP_PATH="build/TailRemote.xcarchive/Products/Applications/TailRemote.app"
+          if [[ ! -d "$APP_PATH" ]]; then
+            find build/TailRemote.xcarchive -maxdepth 4 -type d || true
+            echo "::error::Archive did not contain TailRemote.app at $APP_PATH"
+            exit 1
+          fi
+          KIND="unsigned"
+          if [[ "${{ steps.signing.outputs.enabled }}" == "true" ]]; then
+            KIND="signed"
+          fi
+          IPA="TailRemote-${VERSION}-${KIND}.ipa"
+          rm -rf build/Payload "build/$IPA"
+          mkdir -p build/Payload
+          cp -R "$APP_PATH" build/Payload/TailRemote.app
+          if [[ "$KIND" == "signed" ]]; then
+            codesign --verify --deep --strict --verbose=2 build/Payload/TailRemote.app
+          fi
+          (cd build && zip -qry "$IPA" Payload)
+          test -s "build/$IPA"
+          echo "kind=${KIND}" >> "$GITHUB_OUTPUT"
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+          echo "ipa=build/${IPA}" >> "$GITHUB_OUTPUT"
+          ls -lh "build/$IPA"
+
+      - name: Upload IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: TailRemote-iOS-${{ steps.package.outputs.kind }}-${{ steps.package.outputs.version }}
+          path: ${{ steps.package.outputs.ipa }}
+          if-no-files-found: error
+          retention-days: 30

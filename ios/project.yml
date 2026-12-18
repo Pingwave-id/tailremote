@@ -1,0 +1,55 @@
+name: TailRemote
+options:
+  deploymentTarget:
+    iOS: "16.0"
+  createIntermediateGroups: true
+  developmentLanguage: en
+settings:
+  base:
+    MARKETING_VERSION: "2.2.1"
+    CURRENT_PROJECT_VERSION: "1"
+    SWIFT_VERSION: "5.0"
+    IPHONEOS_DEPLOYMENT_TARGET: "16.0"
+targets:
+  TailRemote:
+    type: application
+    platform: iOS
+    sources:
+      - path: TailRemote
+        excludes:
+          - Info.plist
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.pingwave.tailremote
+        PRODUCT_NAME: TailRemote
+        INFOPLIST_FILE: TailRemote/Info.plist
+        GENERATE_INFOPLIST_FILE: "NO"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        TARGETED_DEVICE_FAMILY: "1,2"
+        CODE_SIGN_STYLE: Automatic
+        ENABLE_PREVIEWS: "NO"
+  TailRemoteTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - path: TailRemoteTests
+    dependencies:
+      - target: TailRemote
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.pingwave.tailremote.tests
+        GENERATE_INFOPLIST_FILE: "YES"
+        TEST_HOST: "$(BUILT_PRODUCTS_DIR)/TailRemote.app/TailRemote"
+        BUNDLE_LOADER: "$(TEST_HOST)"
+schemes:
+  TailRemote:
+    build:
+      targets:
+        TailRemote: all
+        TailRemoteTests: [test]
+    run:
+      config: Debug
+    test:
+      config: Debug
+      targets:
+        - TailRemoteTests
