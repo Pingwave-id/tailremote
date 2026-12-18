@@ -64,6 +64,9 @@ def main() -> int:
         mode_requests: list[tuple[str, dict[str, Any]]] = []
         offer_requests: list[dict[str, Any]] = []
         win_modes: list[dict[str, int]] = []
+        settings_posts: list[dict[str, Any]] = []
+        install_posts: list[dict[str, Any]] = []
+        update_checks: list[dict[str, Any]] = []
         race_hooks: dict[str, Any] = {"lock": threading.Lock(), "stale_held": 0, "stale_sent": 0}
         handler_cls = type(
             "BoundSmokeHTTPHandler",
@@ -73,6 +76,9 @@ def main() -> int:
                 "mode_requests": mode_requests,
                 "offer_requests": offer_requests,
                 "win_modes": win_modes,
+                "settings_posts": settings_posts,
+                "install_posts": install_posts,
+                "update_checks": update_checks,
                 "race_hooks": race_hooks,
             },
         )
@@ -616,6 +622,155 @@ def main() -> int:
                 lambda: f"Expected fallback reconnect when reconnectRequired=true: offers={len(offer_requests)} expected={offers_connected + 1}",
             )
             race_hooks.pop("mode_reconnect_required", None)
+
+            # 6) Update auto-prompt (Later suppresses same version, manual access remains, newer version re-prompts)
+            status_state["update"] = {"current": "1.0.0", "available": "1.1.0", "state": "available"}
+            status_state["skippedUpdateVersion"] = ""
+            cdp.evaluate(
+                "localStorage.removeItem('tailremote.skippedUpdateVersion'); document.getElementById('reconnect').click()",
+                session_id,
+            )
+            wait_until(
+                lambda: cdp.evaluate(
+                    """(() => {
+                      const panel = document.getElementById('panel');
+                      return panel.open === true &&
+                        document.getElementById('updateButton').getAttribute('aria-expanded') === 'true' &&
+                        panel.querySelector('.updatePrimary')?.textContent?.trim() === 'Update now' &&
+                        panel.querySelector('.updateSecondary')?.textContent?.trim() === 'Later' &&
+                        panel.querySelector('.updateVersion')?.textContent?.trim() === 'v1.1.0';
+                    })()""",
+                    session_id,
+                ),
+                "Timed out waiting for automatic update prompt for v1.1.0",
+            )
+            later_state = cdp.evaluate(
+                """(() => {
+                  const panel = document.getElementById('panel');
+                  panel.querySelector('.updateSecondary').click();
+                  return {
+                    panelOpen: panel.open,
+                    skipped: localStorage.getItem('tailremote.skippedUpdateVersion'),
+                    updateButtonHidden: document.getElementById('updateButton').hidden,
+                  };
+                })()""",
+                session_id,
+            )
+            if later_state != {"panelOpen": False, "skipped": "1.1.0", "updateButtonHidden": False}:
+                raise RuntimeError(f"Update Later action failed: {later_state!r}")
+            time.sleep(0.05)
+            if settings_posts:
+                raise RuntimeError(f"Web Later unexpectedly posted host settings: {settings_posts!r}")
+
+            installs_before = len(install_posts)
+            cdp.evaluate("document.getElementById('reconnect').click()", session_id)
+            wait_until(
+                lambda: cdp.evaluate(
+                    "location.pathname === '/display/win-seam' && document.getElementById('displayButton')?.textContent?.trim() === 'Win Seamless'",
+                    session_id,
+                ),
+                "Timed out reconnecting with skipped update version",
+            )
+            time.sleep(0.2)
+            skipped_state = cdp.evaluate(
+                """(() => {
+                  const panel = document.getElementById('panel');
+                  return {
+                    panelOpen: panel.open,
+                    skipped: localStorage.getItem('tailremote.skippedUpdateVersion'),
+                    updateButtonHidden: document.getElementById('updateButton').hidden,
+                    updateState: document.getElementById('updateButton').dataset.state,
+                  };
+                })()""",
+                session_id,
+            )
+            if skipped_state != {
+                "panelOpen": False,
+                "skipped": "1.1.0",
+                "updateButtonHidden": False,
+                "updateState": "available",
+            }:
+                raise RuntimeError(f"Skipped update version re-prompted or lost manual access: {skipped_state!r}")
+
+            manual_open = cdp.evaluate(
+                """(() => {
+                  document.getElementById('updateButton').click();
+                  const panel = document.getElementById('panel');
+                  return {
+                    panelOpen: panel.open,
+                    hasInstall: Boolean(panel.querySelector('.updatePrimary')),
+                    hasLater: Boolean(panel.querySelector('.updateSecondary')),
+                  };
+                })()""",
+                session_id,
+            )
+            if manual_open != {"panelOpen": True, "hasInstall": True, "hasLater": True}:
+                raise RuntimeError(f"Manual update panel access failed while skipped: {manual_open!r}")
+            cdp.evaluate("document.querySelector('#panel .updatePrimary').click()", session_id)
+            wait_until(
+                lambda: len(install_posts) == installs_before + 1,
+                "Timed out waiting for manual Update now install POST",
+            )
+            wait_until(
+                lambda: cdp.evaluate(
+                    """(() => {
+                      const panel = document.getElementById('panel');
+                      return localStorage.getItem('tailremote.skippedUpdateVersion') === null &&
+                        panel.open === true &&
+                        Boolean(panel.querySelector('.updateProgressWrap')) &&
+                        document.getElementById('updateButton').dataset.state === 'downloading';
+                    })()""",
+                    session_id,
+                ),
+                "Timed out waiting for manual update install progress UI",
+            )
+            if install_posts[-1] != {}:
+                raise RuntimeError(f"Unexpected /api/update/install payload: {install_posts[-1]!r}")
+
+            status_state["update"] = {"current": "1.1.0", "available": "1.2.0", "state": "available"}
+            cdp.evaluate("localStorage.setItem('tailremote.skippedUpdateVersion', '1.1.0')", session_id)
+            installs_before = len(install_posts)
+            cdp.evaluate("document.getElementById('reconnect').click()", session_id)
+            wait_until(
+                lambda: cdp.evaluate(
+                    """(() => {
+                      const panel = document.getElementById('panel');
+                      return panel.open === true &&
+                        document.getElementById('updateButton').getAttribute('aria-expanded') === 'true' &&
+                        panel.querySelector('.updateVersion')?.textContent?.trim() === 'v1.2.0' &&
+                        Boolean(panel.querySelector('.updatePrimary')) &&
+                        Boolean(panel.querySelector('.updateSecondary')) &&
+                        localStorage.getItem('tailremote.skippedUpdateVersion') === null;
+                    })()""",
+                    session_id,
+                ),
+                "Timed out waiting for automatic update prompt for newer v1.2.0",
+            )
+            cdp.evaluate("document.querySelector('#panel .updatePrimary').click()", session_id)
+            wait_until(
+                lambda: len(install_posts) == installs_before + 1,
+                "Timed out waiting for prompt Update now install POST",
+            )
+            wait_until(
+                lambda: cdp.evaluate(
+                    "document.getElementById('updateButton').dataset.state === 'downloading' && Boolean(document.querySelector('#panel .updateProgressWrap'))",
+                    session_id,
+                ),
+                "Timed out waiting for prompt Update now install progress UI",
+            )
+
+            status_state["update"] = {"current": "1.1.0", "state": "error", "error": "Update check failed"}
+            cdp.evaluate("document.getElementById('reconnect').click()", session_id)
+            wait_until(
+                lambda: cdp.evaluate(
+                    "document.getElementById('updateButton').hidden === false && document.getElementById('updateButton').dataset.state === 'error'",
+                    session_id,
+                ),
+                "Timed out waiting for update error state without version",
+            )
+            time.sleep(0.2)
+            if cdp.evaluate("document.getElementById('panel').open === true", session_id):
+                raise RuntimeError("Update error state without an available version unexpectedly auto-prompted")
 
             time.sleep(0.15)
 

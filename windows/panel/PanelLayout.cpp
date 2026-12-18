@@ -625,7 +625,10 @@ void apply(Snapshot next) {
     }
     hasFetched = true;
     model = std::move(next);
+    if (model.updateState != "available" && dialogs.updatePromptWindow)
+        DestroyWindow(dialogs.updatePromptWindow);
     render();
+    maybePromptForUpdate();
     if (tsWentOffline || tsCameOnline)
         beginDiscovery();
     if (model.writeFailed)

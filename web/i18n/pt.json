@@ -147,6 +147,8 @@
   "update.buttonTitle": "Atualizar host para v{version}",
   "update.panelTitle": "Nova versão",
   "update.action": "Atualizar host",
+  "update.now": "Atualizar agora",
+  "update.later": "Mais tarde",
   "update.downloading": "Baixando v{version}… {pct}%",
   "update.verifying": "Verificando atualização…",
   "update.installing": "Instalando e reiniciando…",

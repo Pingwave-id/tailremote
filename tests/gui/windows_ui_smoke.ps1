@@ -30,6 +30,8 @@ public static class WinGuiHarness {
     public const uint GR_USEROBJECTS = 1;
     public const uint WM_NULL = 0x0000;
     public const uint WM_CLOSE = 0x0010;
+    public const uint WM_COMMAND = 0x0111;
+    public const int BN_CLICKED = 0;
     public const uint WM_THEMECHANGED = 0x031A;
     public const uint WM_DPICHANGED = 0x02E0;
     public const uint WM_KEYDOWN = 0x0100;
@@ -75,6 +77,9 @@ public static class WinGuiHarness {
 
     [DllImport("user32.dll")]
     public static extern bool IsWindowVisible(IntPtr hWnd);
+
+    [DllImport("user32.dll")]
+    public static extern IntPtr GetDlgItem(IntPtr hDlg, int nIDDlgItem);
 
     [DllImport("user32.dll")]
     public static extern bool IsIconic(IntPtr hWnd);
@@ -412,6 +417,7 @@ public sealed class MockHostServer : IDisposable {
     private readonly CancellationTokenSource _cts = new CancellationTokenSource();
     private readonly Thread _acceptThread;
     private readonly object _lock = new object();
+    private int _installPollsLeft;
 
     public int Port { get; private set; }
     public bool LaunchAtLogin { get; set; }
@@ -423,6 +429,19 @@ public sealed class MockHostServer : IDisposable {
     public bool Online { get; set; }
     public bool FailPeers { get; set; }
     public int PeerCount { get; set; }
+    public string UpdateState { get; set; }
+    public string UpdateCurrent { get; set; }
+    public string UpdateAvailable { get; set; }
+    public string UpdateError { get; set; }
+    public double UpdateProgress { get; set; }
+    public string SkippedUpdateVersion { get; set; }
+    public int StatusRequests { get; private set; }
+    public int UpdateCheckRequests { get; private set; }
+    public int InstallRequests { get; private set; }
+    public int SettingsRequests { get; private set; }
+    public string LastSettingsBody { get; private set; }
+    public string LastInstallBody { get; private set; }
+    public string LastUpdateCheckBody { get; private set; }
 
     public MockHostServer() {
         LaunchAtLogin = false;
@@ -432,6 +451,15 @@ public sealed class MockHostServer : IDisposable {
         Online = true;
         FailPeers = false;
         PeerCount = 2;
+        UpdateState = "idle";
+        UpdateCurrent = "1.2.1";
+        UpdateAvailable = "";
+        UpdateError = "";
+        UpdateProgress = 0.0;
+        SkippedUpdateVersion = "";
+        LastSettingsBody = "";
+        LastInstallBody = "";
+        LastUpdateCheckBody = "";
 
         _listener = new TcpListener(IPAddress.Loopback, 0);
         _listener.Start();
@@ -449,6 +477,67 @@ public sealed class MockHostServer : IDisposable {
                 if (_cts.IsCancellationRequested) break;
             }
         }
+    }
+
+    private static string EscapeJson(string value) {
+        if (string.IsNullOrEmpty(value)) return "";
+        return value.Replace("\\", "\\\\").Replace("\"", "\\\"").Replace("\n", "\\n").Replace("\r", "\\r");
+    }
+
+    private string UpdateJson() {
+        var sb = new StringBuilder();
+        sb.Append("{\"current\":\"").Append(EscapeJson(UpdateCurrent)).Append("\",\"state\":\"").Append(EscapeJson(UpdateState)).Append("\"");
+        if (UpdateState != "idle" && !string.IsNullOrEmpty(UpdateAvailable))
+            sb.Append(",\"available\":\"").Append(EscapeJson(UpdateAvailable)).Append("\"");
+        if (UpdateState == "downloading")
+            sb.Append(",\"progress\":").Append(UpdateProgress.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture));
+        if (UpdateState == "error" && !string.IsNullOrEmpty(UpdateError))
+            sb.Append(",\"error\":\"").Append(EscapeJson(UpdateError)).Append("\"");
+        sb.Append('}');
+        return sb.ToString();
+    }
+
+    private static string JsonStringField(string json, string key, out bool found) {
+        found = false;
+        if (string.IsNullOrEmpty(json)) return "";
+        string token = "\"" + key + "\"";
+        int i = json.IndexOf(token, StringComparison.Ordinal);
+        while (i >= 0) {
+            int p = i + token.Length;
+            while (p < json.Length && char.IsWhiteSpace(json[p])) p++;
+            if (p < json.Length && json[p] == ':') {
+                p++;
+                while (p < json.Length && char.IsWhiteSpace(json[p])) p++;
+                if (p < json.Length && json[p] == '"') {
+                    p++;
+                    var sb = new StringBuilder();
+                    while (p < json.Length) {
+                        char c = json[p++];
+                        if (c == '\\' && p < json.Length) {
+                            char e = json[p++];
+                            if (e == 'n') sb.Append('\n');
+                            else if (e == 'r') sb.Append('\r');
+                            else if (e == 't') sb.Append('\t');
+                            else if (e == 'u' && p + 4 <= json.Length) {
+                                int cp;
+                                if (int.TryParse(json.Substring(p, 4), System.Globalization.NumberStyles.HexNumber,
+                                                 System.Globalization.CultureInfo.InvariantCulture, out cp)) {
+                                    sb.Append((char)cp);
+                                    p += 4;
+                                }
+                            } else sb.Append(e);
+                        } else if (c == '"') {
+                            found = true;
+                            return sb.ToString();
+                        } else {
+                            sb.Append(c);
+                        }
+                    }
+                }
+            }
+            i = json.IndexOf(token, i + token.Length, StringComparison.Ordinal);
+        }
+        return "";
     }
 
     private void HandleClient(TcpClient client) {
@@ -508,6 +597,11 @@ public sealed class MockHostServer : IDisposable {
                 lock (_lock) {
                     RequestCount++;
                     if (method == "GET" && path == "/api/status") {
+                        StatusRequests++;
+                        if (UpdateState == "installing" && _installPollsLeft > 0) {
+                            _installPollsLeft--;
+                            if (_installPollsLeft == 0) UpdateState = "idle";
+                        }
                         string urlVal = Online ? "https://smoke-pc.example.test:7443" : "";
                         string tok = "tok" + RotateCount;
                         string addrs = "[{\"label\":\"LAN (192.168.1.50)\",\"url\":\"http://192.168.1.50:" + DirectPort +
@@ -516,11 +610,12 @@ public sealed class MockHostServer : IDisposable {
                             "\"displays\":[{\"id\":\"disp0\",\"isVirtual\":false}],\"connections\":0," +
                             "\"launchAtLogin\":" + (LaunchAtLogin ? "true" : "false") + "," +
                             "\"lockAfterDisconnect\":" + (LockAfterDisconnect ? "true" : "false") + "," +
+                            "\"skippedUpdateVersion\":\"" + EscapeJson(SkippedUpdateVersion) + "\"," +
                             "\"remoteUnlock\":false," +
                             "\"virtualDisplayDriverInstalled\":true," +
                             "\"direct\":{\"enabled\":" + (DirectEnabled ? "true" : "false") + ",\"port\":" + DirectPort +
                             ",\"error\":\"\",\"addresses\":" + addrs + "}," +
-                            "\"update\":{\"current\":\"1.2.1\",\"state\":\"idle\",\"available\":\"\",\"progress\":0}}";
+                            "\"update\":" + UpdateJson() + "}";
                     } else if (method == "GET" && path.StartsWith("/api/peers", StringComparison.Ordinal)) {
                         extraHeaders = "X-Discovery-Complete: 1\r\n";
                         if (FailPeers) {
@@ -548,10 +643,15 @@ public sealed class MockHostServer : IDisposable {
                             code = 403;
                             json = "{\"error\":\"forbidden\"}";
                         } else if (path == "/api/settings") {
+                            SettingsRequests++;
+                            LastSettingsBody = body;
                             if (body.Contains("\"launchAtLogin\":true")) LaunchAtLogin = true;
                             else if (body.Contains("\"launchAtLogin\":false")) LaunchAtLogin = false;
                             if (body.Contains("\"lockAfterDisconnect\":true")) LockAfterDisconnect = true;
                             else if (body.Contains("\"lockAfterDisconnect\":false")) LockAfterDisconnect = false;
+                            bool hasSkipped;
+                            string skipped = JsonStringField(body, "skippedUpdateVersion", out hasSkipped);
+                            if (hasSkipped) SkippedUpdateVersion = skipped;
                             json = "{}";
                         } else if (path == "/api/direct") {
                             if (body.Contains("\"enabled\":true")) DirectEnabled = true;
@@ -568,7 +668,32 @@ public sealed class MockHostServer : IDisposable {
                             }
                             json = "{}";
                         } else if (path == "/api/update/check") {
-                            json = "{\"ok\":true,\"updateAvailable\":false,\"currentVersion\":\"1.2.1\"}";
+                            UpdateCheckRequests++;
+                            LastUpdateCheckBody = body;
+                            bool manual = !body.Contains("\"manual\":false");
+                            bool skipped = !manual && SkippedUpdateVersion.Length > 0 &&
+                                           SkippedUpdateVersion == UpdateAvailable;
+                            bool available = UpdateState == "available" && UpdateAvailable.Length > 0 && !skipped;
+                            if (available) {
+                                json = "{\"ok\":true,\"updateAvailable\":true,\"currentVersion\":\"" +
+                                    EscapeJson(UpdateCurrent) + "\",\"error\":\"\",\"update\":" + UpdateJson() + "}";
+                            } else {
+                                json = "{\"ok\":true,\"updateAvailable\":false,\"currentVersion\":\"" +
+                                    EscapeJson(UpdateCurrent) + "\",\"error\":\"\",\"update\":{\"current\":\"" +
+                                    EscapeJson(UpdateCurrent) + "\",\"state\":\"idle\"}}";
+                            }
+                        } else if (path == "/api/update/install") {
+                            InstallRequests++;
+                            LastInstallBody = body;
+                            if (UpdateState != "available" || UpdateAvailable.Length == 0) {
+                                code = 409;
+                                json = "{\"error\":\"No update available.\"}";
+                            } else {
+                                UpdateState = "installing";
+                                UpdateProgress = 1.0;
+                                _installPollsLeft = 3;
+                                json = "{\"update\":" + UpdateJson() + "}";
+                            }
                         } else if (path == "/api/wake") {
                             json = "{\"ok\":true,\"via\":\"This PC\"}";
                         } else {
@@ -1009,6 +1134,109 @@ try {
 
     Close-IsolatedPanel -Session $activeSession
     $activeSession = $null
+
+    # --- Auto-update prompt checks (Later suppression, manual access, newer version, Update now) ---
+    $server.UpdateAvailable = '2.3.4'
+    $server.UpdateCurrent = '1.2.1'
+    $server.UpdateState = 'available'
+    $server.UpdateError = ''
+    $server.UpdateProgress = 0
+    $server.SkippedUpdateVersion = ''
+
+    # A) Auto prompt; Later persists the skip, suppresses repeat prompts, leaves manual access.
+    $settingsBefore = $server.SettingsRequests
+    $activeSession = Start-IsolatedPanel -Port $server.Port
+    $prompt = Wait-Until -Label 'Auto update prompt v2.3.4' -TimeoutMs 5000 -Condition {
+        $p = [WinGuiHarness]::FindWindowForPid($activeSession.Proc.Id, 'TailRemote.UpdateDialog')
+        if ($p -ne [IntPtr]::Zero -and [WinGuiHarness]::IsWindowVisible($p)) { return $p }
+        return $null
+    }
+    $promptPid = $activeSession.Proc.Id
+    $nowBtn = [WinGuiHarness]::GetDlgItem($prompt, 401)
+    $laterBtn = [WinGuiHarness]::GetDlgItem($prompt, 402)
+    if ($nowBtn -eq [IntPtr]::Zero -or $laterBtn -eq [IntPtr]::Zero) {
+        throw "Update prompt missing Update now (401) or Later (402) button"
+    }
+    [void][WinGuiHarness]::PostMessageW($prompt, [WinGuiHarness]::WM_COMMAND, [IntPtr]402, $laterBtn)
+    Wait-Until -Label 'Later posted skippedUpdateVersion' -TimeoutMs 4000 -Condition {
+        return $server.SettingsRequests -gt $settingsBefore -and $server.SkippedUpdateVersion -eq '2.3.4'
+    } | Out-Null
+    if ($server.LastSettingsBody -notmatch '"skippedUpdateVersion"\s*:\s*"2\.3\.4"') {
+        throw "Later settings payload missing skippedUpdateVersion: $($server.LastSettingsBody)"
+    }
+    Wait-Until -Label 'Prompt closed after Later' -TimeoutMs 3000 -Condition {
+        return [WinGuiHarness]::FindWindowForPid($promptPid, 'TailRemote.UpdateDialog') -eq [IntPtr]::Zero
+    } | Out-Null
+
+    $statusBefore = $server.StatusRequests
+    [void][WinGuiHarness]::PostMessageW($activeSession.Hwnd, [WinGuiHarness]::WM_TIMER, [IntPtr]1, [IntPtr]::Zero)
+    Wait-Until -Label 'Panel status refresh after Later' -TimeoutMs 4000 -Condition {
+        return $server.StatusRequests -gt $statusBefore
+    } | Out-Null
+    Start-Sleep -Milliseconds 200
+    if ([WinGuiHarness]::FindWindowForPid($promptPid, 'TailRemote.UpdateDialog') -ne [IntPtr]::Zero) {
+        throw "Update prompt reappeared after Later during status poll"
+    }
+
+    $installsBefore = $server.InstallRequests
+    if (-not $uia.Invoke($activeSession.Hwnd, 'FooterVersion')) { throw "UIA Invoke(FooterVersion) failed while update skipped" }
+    Wait-Until -Label 'Manual footer install started while skipped' -TimeoutMs 4000 -Condition {
+        return $server.InstallRequests -gt $installsBefore -and $server.UpdateState -eq 'installing'
+    } | Out-Null
+    if ($server.LastInstallBody -notmatch '"manual"\s*:\s*true' -or
+        $server.LastInstallBody -notmatch '"relaunchPanel"\s*:\s*true' -or
+        $server.LastInstallBody -notmatch ('"panelPid"\s*:\s*' + $activeSession.Proc.Id)) {
+        throw "Unexpected manual install payload: $($server.LastInstallBody)"
+    }
+    Wait-Until -Label 'Panel exits after mock manual update completion' -TimeoutMs 4000 -Condition {
+        return $activeSession.Proc.HasExited
+    } | Out-Null
+    Close-IsolatedPanel -Session $activeSession
+    $activeSession = $null
+
+    # B) Reconnect with the same skip stays quiet; a newer version prompts and Update now installs.
+    $server.UpdateState = 'available'
+    $server.UpdateAvailable = '2.3.4'
+    $statusBefore = $server.StatusRequests
+    $activeSession = Start-IsolatedPanel -Port $server.Port
+    Wait-Until -Label 'Reconnected panel reached host' -TimeoutMs 4000 -Condition {
+        return $server.StatusRequests -gt $statusBefore
+    } | Out-Null
+    Start-Sleep -Milliseconds 200
+    if ([WinGuiHarness]::FindWindowForPid($activeSession.Proc.Id, 'TailRemote.UpdateDialog') -ne [IntPtr]::Zero) {
+        throw "Update prompt reappeared after Later across panel reconnect"
+    }
+    if (-not [WinGuiHarness]::PingWindow($activeSession.Hwnd, 2000)) { throw "Panel unresponsive after skipped update reconnect" }
+
+    $server.UpdateAvailable = '2.3.5'
+    [void][WinGuiHarness]::PostMessageW($activeSession.Hwnd, [WinGuiHarness]::WM_TIMER, [IntPtr]1, [IntPtr]::Zero)
+    $prompt = Wait-Until -Label 'Auto update prompt for newer v2.3.5' -TimeoutMs 5000 -Condition {
+        $p = [WinGuiHarness]::FindWindowForPid($activeSession.Proc.Id, 'TailRemote.UpdateDialog')
+        if ($p -ne [IntPtr]::Zero -and [WinGuiHarness]::IsWindowVisible($p)) { return $p }
+        return $null
+    }
+    $promptPid = $activeSession.Proc.Id
+    $nowBtn = [WinGuiHarness]::GetDlgItem($prompt, 401)
+    if ($nowBtn -eq [IntPtr]::Zero) { throw "Update prompt missing Update now (401) button" }
+    $installsBefore = $server.InstallRequests
+    [void][WinGuiHarness]::PostMessageW($prompt, [WinGuiHarness]::WM_COMMAND, [IntPtr]401, $nowBtn)
+    Wait-Until -Label 'Update now started install' -TimeoutMs 4000 -Condition {
+        return $server.InstallRequests -gt $installsBefore -and $server.UpdateState -eq 'installing'
+    } | Out-Null
+    if ($server.LastInstallBody -notmatch '"manual"\s*:\s*true' -or
+        $server.LastInstallBody -notmatch '"relaunchPanel"\s*:\s*true') {
+        throw "Unexpected prompt install payload: $($server.LastInstallBody)"
+    }
+    Wait-Until -Label 'Prompt closed by Update now' -TimeoutMs 3000 -Condition {
+        return [WinGuiHarness]::FindWindowForPid($promptPid, 'TailRemote.UpdateDialog') -eq [IntPtr]::Zero
+    } | Out-Null
+    Wait-Until -Label 'Panel exits after mock prompt update completion' -TimeoutMs 4000 -Condition {
+        return $activeSession.Proc.HasExited
+    } | Out-Null
+    Close-IsolatedPanel -Session $activeSession
+    $activeSession = $null
+    $server.SkippedUpdateVersion = ''
+    Write-Host "[L1] Update prompt checks PASS"
 
     $elapsed = $totalTimer.Elapsed.TotalSeconds
     Write-Host ("[L2] PASS ({0} actions, {1} distinct types, {2} reopens, GDI {3}->{4}, USER {5}->{6}, total {7:F2}s)" -f `

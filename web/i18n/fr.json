@@ -147,6 +147,8 @@
   "update.buttonTitle": "Mettre à jour l’hôte vers v{version}",
   "update.panelTitle": "Nouvelle version",
   "update.action": "Mettre à jour l’hôte",
+  "update.now": "Mettre à jour maintenant",
+  "update.later": "Plus tard",
   "update.downloading": "Téléchargement de v{version}… {pct}%",
   "update.verifying": "Vérification de la mise à jour…",
   "update.installing": "Installation et redémarrage…",

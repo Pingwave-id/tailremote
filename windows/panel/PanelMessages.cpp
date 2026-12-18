@@ -260,6 +260,7 @@ LRESULT handlePanelAppMessage(HWND w, UINT msg, WPARAM a, LPARAM b) {
                 model.updateCurrent = res->currentVersion;
                 model.updateAvailable = res->info.version;
                 render();
+                maybePromptForUpdate();
             }
         } else {
             dialogs.activeUpdateInfo.reset();

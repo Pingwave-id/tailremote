@@ -43,6 +43,7 @@ using Microsoft::WRL::ComPtr;
 constexpr wchar_t mainClass[] = L"TailRemote.NativePanel";
 constexpr wchar_t portClass[] = L"TailRemote.PortPopover";
 constexpr wchar_t vddClass[] = L"TailRemote.VddDialog";
+constexpr wchar_t updatePromptClass[] = L"TailRemote.UpdateDialog";
 
 
 constexpr UINT fetched = WM_APP + 1, discovered = WM_APP + 2, serviceDone = WM_APP + 3, directDone = WM_APP + 4,
@@ -77,6 +78,7 @@ enum ID {
 };
 enum PortPopID { PortEdit = 151, PortApply = 152 };
 enum VddID { VddInstall = 301, VddCancel = 302 };
+enum UpdatePromptID { UpdateNow = 401, UpdateLater = 402 };
 
 enum class ShareTab { Tailscale, Direct };
 
@@ -126,6 +128,9 @@ struct DialogState {
 
     HWND vddWindow = nullptr, vddStatusLbl = nullptr, vddInstallBtn = nullptr, vddCancelBtn = nullptr;
     bool vddBusy = false;
+
+    HWND updatePromptWindow = nullptr, updateNowBtn = nullptr, updateLaterBtn = nullptr;
+    std::string promptedUpdateVersion;
 };
 
 extern ThemeState theme;
@@ -193,6 +198,9 @@ void applyPortFromPopover();
 LRESULT CALLBACK vddProc(HWND w, UINT msg, WPARAM a, LPARAM b);
 void openVddDialog();
 void triggerVirtualDisplayAction();
+LRESULT CALLBACK updatePromptProc(HWND w, UINT msg, WPARAM a, LPARAM b);
+void laterUpdatePrompt();
+void maybePromptForUpdate();
 void startUpdateCheck(bool manual);
 void startUpdateInstall();
 

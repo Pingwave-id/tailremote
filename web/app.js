@@ -427,6 +427,7 @@ function startViewer() {
     refreshSound();
     resetWeakNetworkDetector();
     refreshHud();
+    panels?.maybePromptUpdate?.();
     if (
       prevSession?.id &&
       current === prevSession &&
@@ -647,6 +648,7 @@ function startViewer() {
     scheduleHide,
     clearHideTimer: () => clearTimeout(hideTimer),
     onHostUpdate: receiveHostUpdate,
+    isHostUpdating: () => hostUpdating,
     onCodecChange: resetHevcAutoFallback,
     showToast: (msg, ms) => transfer.showToast(msg, ms),
     restoreStageFocus,

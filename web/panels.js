@@ -99,6 +99,7 @@ export function installPanels({
   scheduleHide,
   clearHideTimer,
   onHostUpdate,
+  isHostUpdating,
   onCodecChange,
   showToast,
   restoreStageFocus,
@@ -113,8 +114,45 @@ export function installPanels({
   let creatingVirtualDisplay = false;
 
   let update = null;
+  let autoPromptedUpdateKey = '';
+  const UPDATE_SKIP_KEY = 'tailremote.skippedUpdateVersion';
   const updateButton = $('updateButton');
   const busyUpdate = () => ['downloading', 'verifying', 'installing'].includes(update?.state);
+  const updateVersion = () => update?.available || '';
+
+  function readSkippedUpdateVersion() {
+    try {
+      return globalThis.localStorage?.getItem(UPDATE_SKIP_KEY) || '';
+    } catch {
+      return '';
+    }
+  }
+
+  function writeSkippedUpdateVersion(version) {
+    try {
+      if (version) globalThis.localStorage?.setItem(UPDATE_SKIP_KEY, version);
+      else globalThis.localStorage?.removeItem(UPDATE_SKIP_KEY);
+    } catch {}
+  }
+
+  function maybePromptUpdate() {
+    if (update?.state !== 'available' || isHostUpdating?.()) return;
+    const version = updateVersion();
+    if (!version) return;
+    const skipped = readSkippedUpdateVersion();
+    if (skipped === version) return;
+    if (skipped) writeSkippedUpdateVersion('');
+    if (!getPrefs() || !getDisplay() || autoPromptedUpdateKey === version) return;
+    if (panel.open && activeTrigger === updateButton) {
+      autoPromptedUpdateKey = version;
+      renderUpdate();
+      return;
+    }
+    if (openPanel(t('update.panelTitle'), updateButton)) {
+      autoPromptedUpdateKey = version;
+      renderUpdate();
+    }
+  }
 
   function refreshUpdate(next) {
     update = next;
@@ -124,10 +162,15 @@ export function installPanels({
     const pct = Math.round(Math.min(1, Math.max(0, Number(update?.progress) || 0)) * 100);
     updateButton.style.setProperty('--update-progress', state === 'downloading' ? pct : 30);
     updateButton.title = t('update.buttonTitle', { version: update?.available || '' });
+    if (!update || state === 'idle') autoPromptedUpdateKey = '';
+    const version = updateVersion();
+    const skipped = readSkippedUpdateVersion();
+    if (version && skipped && skipped !== version) writeSkippedUpdateVersion('');
     if (panel.open && activeTrigger === updateButton) {
       if (update) renderUpdate();
       else closePanel();
     }
+    if (update) maybePromptUpdate();
   }
 
   function renderUpdate() {
@@ -152,8 +195,19 @@ export function installPanels({
     }
     if (update.state === 'error') card.append(el('div', update.error || t('update.failed'), 'updateError'));
     if (!busyUpdate()) {
-      const button = el('button', t('update.action'), 'updatePrimary');
+      const actions = el('div', null, 'updateActions');
+      const later = el('button', t('update.later'), 'updateSecondary');
+      later.type = 'button';
+      later.onclick = () => {
+        const version = updateVersion();
+        if (version) writeSkippedUpdateVersion(version);
+        closePanel();
+      };
+      const button = el('button', t('update.now'), 'updatePrimary');
+      button.type = 'button';
       button.onclick = async () => {
+        const version = updateVersion();
+        if (version && readSkippedUpdateVersion() === version) writeSkippedUpdateVersion('');
         button.disabled = true;
         try {
           const result = await api('/api/update/install', 'POST');
@@ -162,7 +216,8 @@ export function installPanels({
           onHostUpdate({ ...update, state: 'error', error: error.message });
         }
       };
-      card.append(button);
+      actions.append(later, button);
+      card.append(actions);
     }
     content.append(card);
   }
@@ -766,5 +821,5 @@ export function installPanels({
     if (current) readReceiver(current).catch((error) => (receiver.textContent = error.message));
   };
 
-  return { closePanel, openDisplayPanel, refreshUpdate, setDataSaver };
+  return { closePanel, openDisplayPanel, refreshUpdate, maybePromptUpdate, setDataSaver };
 }

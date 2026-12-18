@@ -296,7 +296,7 @@ void drawVddButton(const DRAWITEMSTRUCT &d) {
     theme.d2dRT->SetTransform(D2D1::Matrix3x2F::Identity());
     theme.d2dRT->Clear(d2dColor(theme.card));
 
-    bool primary = (d.CtlID == VddInstall);
+    bool primary = (d.CtlID == VddInstall || d.CtlID == UpdateNow);
     bool hot = (d.hwndItem == hotButton);
     bool pressed = (d.itemState & ODS_SELECTED) != 0;
     bool enabled = !(d.itemState & ODS_DISABLED);
@@ -473,6 +473,198 @@ void triggerVirtualDisplayAction() {
 
 // --- Software Update ---
 
+std::string updateTargetVersion() {
+    if (!model.updateAvailable.empty()) return model.updateAvailable;
+    if (dialogs.activeUpdateInfo) return dialogs.activeUpdateInfo->version;
+    return {};
+}
+
+namespace {
+void paintUpdatePrompt(HWND w) {
+    ensureD2D();
+    PAINTSTRUCT ps{};
+    HDC dc = BeginPaint(w, &ps);
+    RECT cr{};
+    GetClientRect(w, &cr);
+    int cw = std::max(1L, cr.right), ch = std::max(1L, cr.bottom);
+    HDC mem = CreateCompatibleDC(dc);
+    HBITMAP bmp = CreateCompatibleBitmap(dc, cw, ch);
+    auto oldBmp = SelectObject(mem, bmp);
+
+    if (theme.d2dRT) {
+        RECT lr{0, 0, cw, ch};
+        theme.d2dRT->BindDC(mem, &lr);
+        theme.d2dRT->BeginDraw();
+        theme.d2dRT->SetTransform(D2D1::Matrix3x2F::Identity());
+        theme.d2dRT->Clear(d2dColor(theme.card));
+
+        auto edgeBr = makeBrush(theme.line, theme.highContrast ? 1.0f : theme.darkMode ? 0.85f : 1.0f);
+        theme.d2dRT->DrawRectangle(D2D1::RectF(0.5f, 0.5f, float(cw) - 0.5f, float(ch) - 0.5f), edgeBr.Get(), 1.0f);
+
+        float iconSz = pxf(38.0f);
+        drawBrandIcon(pxf(20.0f), pxf(20.0f), iconSz, iconSz);
+
+        float textX = pxf(72.0f);
+        float textW = float(cw) - textX - pxf(20.0f);
+        drawText(T(tv::i18n::Key::UpdateAvailableTitle), theme.fmtHost.Get(), textX, pxf(18.0f), textW, pxf(22.0f),
+                 theme.ink);
+
+        auto verUtf8 = updateTargetVersion();
+        auto bodyStr = tv::i18n::format(T(tv::i18n::Key::UpdatePromptBodyFmt), L"{version}",
+                                        tv::i18n::toWide(verUtf8));
+        ComPtr<IDWriteTextLayout> bodyLayout;
+        if (theme.fmtRegular &&
+            SUCCEEDED(theme.dwFactory->CreateTextLayout(bodyStr.c_str(), UINT32(bodyStr.size()),
+                                                        theme.fmtRegular.Get(), textW, pxf(48.0f), &bodyLayout))) {
+            bodyLayout->SetWordWrapping(DWRITE_WORD_WRAPPING_WRAP);
+            bodyLayout->SetLineSpacing(DWRITE_LINE_SPACING_METHOD_UNIFORM, pxf(18.5f), pxf(14.5f));
+            auto br = makeBrush(theme.muted);
+            theme.d2dRT->DrawTextLayout(D2D1::Point2F(textX, pxf(44.0f)), bodyLayout.Get(), br.Get(),
+                                        D2D1_DRAW_TEXT_OPTIONS_CLIP);
+        }
+        theme.d2dRT->EndDraw();
+    }
+
+    BitBlt(dc, 0, 0, cw, ch, mem, 0, 0, SRCCOPY);
+    SelectObject(mem, oldBmp);
+    DeleteObject(bmp);
+    DeleteDC(mem);
+    EndPaint(w, &ps);
+}
+
+void layoutUpdatePromptControls(HWND w, int s) {
+    auto dpx = [s](int n) { return MulDiv(n, s * theme.textScale, 9600); };
+    RECT cr{};
+    GetClientRect(w, &cr);
+    int cw = cr.right, ch = cr.bottom;
+    int btnH = dpx(32), pad = dpx(20), gap = dpx(8);
+    int nowW = dpx(104), laterW = dpx(78);
+    int btnY = ch - pad - btnH;
+    if (dialogs.updateNowBtn) MoveWindow(dialogs.updateNowBtn, cw - pad - nowW, btnY, nowW, btnH, TRUE);
+    if (dialogs.updateLaterBtn)
+        MoveWindow(dialogs.updateLaterBtn, cw - pad - nowW - gap - laterW, btnY, laterW, btnH, TRUE);
+    InvalidateRect(w, nullptr, TRUE);
+}
+
+void openUpdatePrompt() {
+    if (dialogs.updatePromptWindow) {
+        SetForegroundWindow(dialogs.updatePromptWindow);
+        return;
+    }
+    if (!mainWindow || !IsWindow(mainWindow)) return;
+    RECT r{};
+    GetWindowRect(mainWindow, &r);
+    MONITORINFO mi{sizeof mi};
+    GetMonitorInfoW(MonitorFromWindow(mainWindow, MONITOR_DEFAULTTONEAREST), &mi);
+    int w = std::min<int>(px(372), mi.rcWork.right - mi.rcWork.left);
+    int h = std::min<int>(px(156), mi.rcWork.bottom - mi.rcWork.top);
+    int x = std::clamp<int>((r.left + r.right - w) / 2, mi.rcWork.left, mi.rcWork.right - w);
+    int y = std::clamp<int>((r.top + r.bottom - h) / 2, mi.rcWork.top, mi.rcWork.bottom - h);
+    dialogs.updatePromptWindow = CreateWindowExW(WS_EX_TOOLWINDOW, updatePromptClass, L"",
+                                                 WS_POPUP | WS_VISIBLE | WS_CLIPCHILDREN, x, y, w, h, mainWindow,
+                                                 nullptr, GetModuleHandleW(nullptr), nullptr);
+    if (dialogs.updatePromptWindow) {
+        if (dialogs.updateNowBtn) SetFocus(dialogs.updateNowBtn);
+        SetForegroundWindow(dialogs.updatePromptWindow);
+    }
+}
+} // namespace
+
+LRESULT CALLBACK updatePromptProc(HWND w, UINT msg, WPARAM a, LPARAM b) {
+    switch (msg) {
+    case WM_CREATE: {
+        applyPopoverDwmStyle(w);
+        dialogs.updateNowBtn = CreateWindowExW(0, L"BUTTON", T(tv::i18n::Key::UpdateNowBtn).c_str(),
+                                               WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_OWNERDRAW, 0, 0, 1, 1, w,
+                                               (HMENU)(INT_PTR)UpdateNow, GetModuleHandleW(nullptr), nullptr);
+        dialogs.updateLaterBtn = CreateWindowExW(0, L"BUTTON", T(tv::i18n::Key::UpdateLaterBtn).c_str(),
+                                                 WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_OWNERDRAW, 0, 0, 1, 1, w,
+                                                 (HMENU)(INT_PTR)UpdateLater, GetModuleHandleW(nullptr), nullptr);
+        SetWindowSubclass(dialogs.updateNowBtn, hoverProc, 1, 0);
+        SetWindowSubclass(dialogs.updateLaterBtn, hoverProc, 1, 0);
+        layoutUpdatePromptControls(w, GetDpiForWindow(w));
+        return 0;
+    }
+    case WM_NCHITTEST: {
+        LRESULT hit = DefWindowProcW(w, msg, a, b);
+        return hit == HTCLIENT ? HTCAPTION : hit;
+    }
+    case WM_SIZE:
+        layoutUpdatePromptControls(w, GetDpiForWindow(w));
+        return 0;
+    case WM_DPICHANGED: {
+        auto r = reinterpret_cast<const RECT *>(b);
+        SetWindowPos(w, nullptr, r->left, r->top, r->right - r->left, r->bottom - r->top, SWP_NOZORDER);
+        layoutUpdatePromptControls(w, HIWORD(a));
+        return 0;
+    }
+    case WM_ERASEBKGND:
+        return 1;
+    case WM_PAINT:
+        paintUpdatePrompt(w);
+        return 0;
+    case WM_DRAWITEM:
+        drawVddButton(*(DRAWITEMSTRUCT *)b);
+        return TRUE;
+    case WM_COMMAND: {
+        int id = LOWORD(a), code = HIWORD(a);
+        if (code != BN_CLICKED || dialogs.updateApplyBusy) break;
+        if (id == UpdateLater) {
+            laterUpdatePrompt();
+            return 0;
+        }
+        if (id == UpdateNow) {
+            if (dialogs.updatePromptWindow)
+                DestroyWindow(dialogs.updatePromptWindow);
+            startUpdateInstall();
+            return 0;
+        }
+        break;
+    }
+    case WM_CLOSE:
+        if (!dialogs.updateApplyBusy)
+            laterUpdatePrompt();
+        return 0;
+    case WM_DESTROY:
+        dialogs.updateNowBtn = nullptr;
+        dialogs.updateLaterBtn = nullptr;
+        dialogs.updatePromptWindow = nullptr;
+        return 0;
+    }
+    return DefWindowProcW(w, msg, a, b);
+}
+
+void laterUpdatePrompt() {
+    if (dialogs.updateApplyBusy)
+        return;
+    std::string version = updateTargetVersion();
+    if (!version.empty()) {
+        model.skippedUpdateVersion = version;
+        dialogs.promptedUpdateVersion = version;
+        auto doc = tv::MutJsonDoc::object();
+        doc.root().set("skippedUpdateVersion", version);
+        std::string payload = doc.dump();
+        std::thread([payload = std::move(payload)] { postSettings(payload); }).detach();
+    }
+    if (dialogs.updatePromptWindow)
+        DestroyWindow(dialogs.updatePromptWindow);
+    render();
+}
+
+void maybePromptForUpdate() {
+    if (dialogs.updatePromptWindow || dialogs.updateApplyBusy || dialogs.updateCheckBusy)
+        return;
+    if (model.updateState != "available")
+        return;
+    std::string version = updateTargetVersion();
+    if (version.empty() || version == model.skippedUpdateVersion ||
+        version == dialogs.promptedUpdateVersion)
+        return;
+    openUpdatePrompt();
+    if (dialogs.updatePromptWindow)
+        dialogs.promptedUpdateVersion = version;
+}
+
 void startUpdateCheck(bool manual) {
     if (dialogs.updateCheckBusy || dialogs.updateApplyBusy)
         return;
@@ -506,6 +698,8 @@ void startUpdateCheck(bool manual) {
 
 void startUpdateInstall() {
     if (dialogs.updateApplyBusy) return;
+    if (dialogs.updatePromptWindow)
+        DestroyWindow(dialogs.updatePromptWindow);
     dialogs.updateApplyBusy = true;
     model.updateState = "downloading";
     model.updateProgress = 0.0;

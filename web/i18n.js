@@ -1,4 +1,4 @@
-export const I18N_VERSION = 'a262c7920919';
+export const I18N_VERSION = 'cc33645fcce1';
 
 export const SUPPORTED_LOCALES = [
   'en',
@@ -170,6 +170,8 @@ const EN_DICT = {
   "update.buttonTitle": "Update host to v{version}",
   "update.panelTitle": "New Version",
   "update.action": "Update Host",
+  "update.now": "Update now",
+  "update.later": "Later",
   "update.downloading": "Downloading v{version}… {pct}%",
   "update.verifying": "Verifying update…",
   "update.installing": "Installing & restarting…",

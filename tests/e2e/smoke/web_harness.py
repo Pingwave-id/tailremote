@@ -190,6 +190,9 @@ class SmokeHTTPHandler(http.server.SimpleHTTPRequestHandler):
     offer_requests: list[dict[str, Any]] = []
     win_modes: list[dict[str, int]] = []
     race_hooks: dict[str, Any] = {}
+    settings_posts: list[dict[str, Any]] = []
+    install_posts: list[dict[str, Any]] = []
+    update_checks: list[dict[str, Any]] = []
 
     def log_message(self, format: str, *args: Any) -> None:
         pass
@@ -250,6 +253,45 @@ class SmokeHTTPHandler(http.server.SimpleHTTPRequestHandler):
         if path == "/api/offer":
             self.offer_requests.append(body)
             self._send_json({"sessionID": "smoke-1", "sdp": ""})
+            return
+        if path == "/api/settings":
+            self.settings_posts.append(body)
+            if "skippedUpdateVersion" in body:
+                self.status_state["skippedUpdateVersion"] = str(body.get("skippedUpdateVersion") or "")
+            self._send_json({"ok": True})
+            return
+        if path == "/api/update/check":
+            self.update_checks.append(body)
+            manual = bool(body.get("manual", True))
+            current = dict(self.status_state.get("update") or {})
+            available = current.get("available") or "1.1.0"
+            skipped = self.status_state.get("skippedUpdateVersion") or ""
+            if current.get("state") == "available" and (manual or skipped != available):
+                self._send_json({
+                    "ok": True,
+                    "updateAvailable": True,
+                    "currentVersion": current.get("current") or "1.0.0",
+                    "update": current,
+                })
+            else:
+                version = current.get("current") or "1.0.0"
+                self._send_json({
+                    "ok": True,
+                    "updateAvailable": False,
+                    "currentVersion": version,
+                    "update": {"current": version, "state": "idle"},
+                })
+            return
+        if path == "/api/update/install":
+            self.install_posts.append(body)
+            current = dict(self.status_state.get("update") or {})
+            if current.get("state") != "available":
+                self._send_json({"error": "No update available."}, 409)
+                return
+            current["state"] = "downloading"
+            current["progress"] = 0
+            self.status_state["update"] = current
+            self._send_json({"update": current})
             return
         if path.startswith("/api/displays/") and path.endswith("/mode"):
             post_gate = self.race_hooks.get("mode_post_gate")

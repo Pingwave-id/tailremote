@@ -147,6 +147,8 @@
   "update.buttonTitle": "호스트를 v{version}(으)로 업데이트",
   "update.panelTitle": "새 버전",
   "update.action": "호스트 업데이트",
+  "update.now": "지금 업데이트",
+  "update.later": "나중에",
   "update.downloading": "v{version} 다운로드 중… {pct}%",
   "update.verifying": "업데이트 확인 중…",
   "update.installing": "설치 및 재시작 중…",

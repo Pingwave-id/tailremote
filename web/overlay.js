@@ -205,6 +205,7 @@ export function initOverlay({
         error: update.error || 'Update failed',
       });
       if (update.state === 'error') getTransfer().showToast(update.error || t('update.failed'), 5000);
+      panels.maybePromptUpdate?.();
       return;
     }
     if (update?.state !== 'installing' || hostUpdating) return;

@@ -75,6 +75,9 @@ enum class Key {
     UpdateDownloading,
     UpdateVerifying,
     UpdateInstalling,
+    UpdatePromptBodyFmt, // "TailRemote {version} is available. Update now?"
+    UpdateNowBtn, // "Update now"
+    UpdateLaterBtn, // "Later"
 
     // Virtual Display UI
     VddAddMenu,
