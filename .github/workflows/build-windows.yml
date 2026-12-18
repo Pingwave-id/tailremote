@@ -32,6 +32,7 @@ permissions:
 
 env:
   ESBUILD_VERSION: '0.28.2'
+  TAILREMOTE_ALLOW_OVER_500KB: '1'
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
