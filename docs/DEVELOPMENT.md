@@ -65,6 +65,19 @@ Output artifacts are written to `macos/dist/`.
 
 ---
 
+## GitHub Releases (Tag Push)
+
+Releases are published automatically from version tags. The tag must match a `## vX.Y.Z` section in `CHANGELOG.md`:
+
+```sh
+git tag v2.2.0
+git push origin v2.2.0
+```
+
+`.github/workflows/build-windows.yml` builds and tests Windows x64, then publishes a GitHub Release with the changelog section as notes and the unsigned `.zip` plus `-setup.exe` attached. A missing or invalid changelog section fails the release instead of publishing empty notes.
+
+---
+
 ## End-to-End Tests
 
 With a virtual display active on macOS, run the visual input fixture on the host:
