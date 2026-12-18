@@ -232,6 +232,7 @@ export function installMobileUI({
     hadVisibleKeyboard = false;
     input.closeSoftKeyboard();
     if (!keyBar.hidden) {
+      keyBar.classList.remove('minimized');
       keyBar.hidden = true;
       zoom?.setKeyboardInset?.(0);
       refreshTouchMode();
@@ -280,7 +281,10 @@ export function installMobileUI({
       }
     }
     const barHeight = keyBar.offsetHeight || 82;
-    const rowHeight = keyBar.firstElementChild?.offsetHeight || 32;
+    const visibleRowHeight = keyBar.classList.contains('minimized')
+      ? keyBar.querySelector('.keyBarMinRow')?.offsetHeight
+      : keyBar.firstElementChild?.offsetHeight;
+    const rowHeight = visibleRowHeight || 32;
     const rowMargin = rowHeight + 4;
     const inset = keyBar.hidden ? 0 : kbOffset + barHeight;
     zoom?.setKeyboardInset?.(inset, input.getAnchorClientY?.(), rowMargin);
@@ -387,18 +391,39 @@ export function installMobileUI({
 
     const hideBtn = el('button', '⌄', 'keyBarHide');
     hideBtn.type = 'button';
-    hideBtn.setAttribute('aria-label', t('keys.hide'));
+    hideBtn.setAttribute('aria-label', t('keys.minimize'));
     preventBlur(hideBtn);
     hideBtn.onclick = () => {
+      keyBar.classList.add('minimized');
+      syncKeyBarPosition();
+    };
+    botRow.append(hideBtn);
+
+    // Minimize keeps the soft keyboard focused; only the strip's close button dismisses it.
+    const minRow = el('div', null, 'keyBarRow keyBarMinRow');
+    const expandBtn = el('button', '⌃');
+    expandBtn.type = 'button';
+    expandBtn.setAttribute('aria-label', t('keys.restore'));
+    preventBlur(expandBtn);
+    expandBtn.onclick = () => {
+      keyBar.classList.remove('minimized');
+      syncKeyBarPosition();
+    };
+    const closeBtn = el('button', '⌄', 'keyBarHide');
+    closeBtn.type = 'button';
+    closeBtn.setAttribute('aria-label', t('keys.hide'));
+    preventBlur(closeBtn);
+    closeBtn.onclick = () => {
       hadVisibleKeyboard = false;
+      keyBar.classList.remove('minimized');
       input.closeSoftKeyboard();
       keyBar.hidden = true;
       zoom?.setKeyboardInset?.(0);
       refreshTouchMode();
-      restoreStageFocus?.(hideBtn);
+      restoreStageFocus?.(closeBtn);
     };
-    botRow.append(hideBtn);
-    keyBar.append(topRow, botRow);
+    minRow.append(expandBtn, closeBtn);
+    keyBar.append(topRow, botRow, minRow);
   }
 
   softKeyboard.addEventListener('focus', () => {
@@ -409,6 +434,7 @@ export function installMobileUI({
     kbOpenWidth = currentWidth;
     kbBaselineHeight = unobstructedHeightByWidth.get(currentWidth) ?? (fullViewportHeight || currentHeight);
     buildKeyBar();
+    keyBar.classList.remove('minimized');
     keyBar.hidden = false;
     refreshTouchMode();
     syncKeyBarPosition();
@@ -416,6 +442,7 @@ export function installMobileUI({
   });
   softKeyboard.addEventListener('blur', () => {
     hadVisibleKeyboard = false;
+    keyBar.classList.remove('minimized');
     keyBar.hidden = true;
     zoom?.setKeyboardInset?.(0);
     refreshTouchMode();

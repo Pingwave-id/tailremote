@@ -1987,6 +1987,12 @@ body:not(.touch-mode) .touch-only {
   flex: none !important;
   width: 40px;
 }
+#keyBar.minimized .keyBarRow:not(.keyBarMinRow) {
+  display: none;
+}
+#keyBar:not(.minimized) .keyBarMinRow {
+  display: none;
+}
 #keyBar button {
   flex: 1 1 0;
   min-width: 0;

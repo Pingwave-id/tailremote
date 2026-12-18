@@ -112,6 +112,12 @@ struct ViewerScreen: View {
     }
 }
 
+private final class AccessoryHiddenWebView: WKWebView {
+    override var inputAccessoryView: UIView? {
+        return nil
+    }
+}
+
 private struct TailRemoteWebView: UIViewRepresentable {
     let url: URL
     let reloadSeed: Int
@@ -134,7 +140,7 @@ private struct TailRemoteWebView: UIViewRepresentable {
         )
         configuration.userContentController = controller
 
-        let webView = WKWebView(frame: .zero, configuration: configuration)
+        let webView = AccessoryHiddenWebView(frame: .zero, configuration: configuration)
         webView.isOpaque = false
         webView.backgroundColor = UIColor(red: 9 / 255, green: 9 / 255, blue: 11 / 255, alpha: 1)
         webView.navigationDelegate = context.coordinator

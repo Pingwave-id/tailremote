@@ -40,6 +40,8 @@ const EN_DICT = {
   "mouse.right.aria": "Right click or hold to drag",
   "keys.special": "Special keys",
   "keys.hide": "Hide keyboard",
+  "keys.minimize": "Minimize special keys",
+  "keys.restore": "Restore special keys",
   "conn.connecting": "Connecting to your desktop…",
   "conn.connectingTo": "Connecting to {name}…",
   "conn.authPrompt": "Enter access token to connect",

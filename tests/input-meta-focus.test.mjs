@@ -229,7 +229,7 @@ test('unclaimed-focus window fallback refocuses stage and blocks overlays or foc
   assert.equal(keyFrames(h.sent).length, 1);
 });
 
-test('mobile UI mouseButton and keyBar hideBtn restore stage focus only when overlays are closed', () => {
+test('mobile UI mouseButton and keyBar closeBtn restore stage focus only when overlays are closed', () => {
   let stageFocuses = 0;
   const stage = { focus() { stageFocuses++; } };
   const panel = { open: false };
@@ -240,6 +240,14 @@ test('mobile UI mouseButton and keyBar hideBtn restore stage focus only when ove
     innerHTML: '',
     style: { setProperty() {} },
     children: [],
+    classList: {
+      _set: new Set(),
+      add(c) { this._set.add(c); },
+      remove(c) { this._set.delete(c); },
+      contains(c) { return this._set.has(c); },
+      toggle() {},
+    },
+    querySelector: () => undefined,
     replaceChildren(...nodes) { this.children = [...nodes]; },
     append(...nodes) { this.children.push(...nodes); },
   };
@@ -313,7 +321,16 @@ test('mobile UI mouseButton and keyBar hideBtn restore stage focus only when ove
     softListeners.get('focus')();
     const botRow = keyBar.children[1];
     const hideBtn = botRow.children[botRow.children.length - 1];
+    // Minimize only collapses the bar; keyboard focus (and stage focus) stays put.
     hideBtn.onclick();
+    assert.equal(keyBar.classList.contains('minimized'), true);
+    assert.equal(stageFocuses, 1);
+    const [expandBtn, closeBtn] = keyBar.children[2].children;
+    expandBtn.onclick();
+    assert.equal(keyBar.classList.contains('minimized'), false);
+    assert.equal(stageFocuses, 1);
+    hideBtn.onclick();
+    closeBtn.onclick();
     assert.equal(stageFocuses, 2);
   } finally {
     globalThis.setTimeout = origSetTimeout;
