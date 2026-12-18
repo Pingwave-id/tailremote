@@ -3,6 +3,11 @@
 All notable changes to TailRemote are documented in this file.
 Each release section is the single source of truth for GitHub Release notes (extracted via `python3 scripts/extract-changelog.py <version>`).
 
+## v2.2.1 (2026-12-18)
+
+### Fixes
+- **Black or blank video in Chrome and WebKit viewers**: Rebind the `MediaStream` when tracks arrive so WebKit paints frames instead of staying black, wait for a bound stream before calling `play()`, fall back to muted playback without muting sound the user enabled, and show a localized tap-to-start prompt when autoplay is blocked. Added `webkit-playsinline` for iOS browsers and stopped auto-selecting H.265 on Chrome iOS.
+
 ## v2.2.0 (2026-12-17)
 
 ### Highlights

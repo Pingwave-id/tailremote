@@ -110,6 +110,8 @@ export async function probeHEVCLevel(display, fps, requirePowerEfficient = true)
 export async function supportsEfficientHEVC(hostCodecs, receiverCodecs, display, fps) {
   if (!hostCodecs.includes('H265') || !navigator.mediaCapabilities?.decodingInfo) return false;
   if (!hasCompatibleHEVC(receiverCodecs)) return false;
+  // Chrome on iOS inherits WebKit's optimistic HEVC probe but renders WebRTC H.265 black.
+  if (/\bCriOS\//i.test(navigator.userAgent || '')) return false;
 
   const level = await probeHEVCLevel(display, fps, true);
   if (!level) return false;

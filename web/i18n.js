@@ -1,4 +1,4 @@
-export const I18N_VERSION = '71447acfe6fd';
+export const I18N_VERSION = 'a262c7920919';
 
 export const SUPPORTED_LOCALES = [
   'en',
@@ -57,6 +57,8 @@ const EN_DICT = {
   "conn.diagIce": "Connecting to host…",
   "conn.diagNoVideo": "Connected · waiting for video…",
   "conn.diagDecode": "Connected · starting video…",
+  "conn.tapToStart": "Tap to start video",
+  "conn.tapToStartSub": "Autoplay was paused by your browser.",
   "conn.addVirtual": "Add virtual display",
   "conn.sameDevice": "This is your own desktop. Choose another desktop from the TailRemote menu.",
   "conn.displayGone": "This display is no longer connected.",

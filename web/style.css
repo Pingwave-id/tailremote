@@ -171,6 +171,19 @@ body.view-mode {
   -webkit-backdrop-filter: blur(8px);
   backdrop-filter: blur(8px);
 }
+#connection.blocked {
+  cursor: pointer;
+}
+#connection.blocked .spinner {
+  width: 0;
+  height: 0;
+  border: 0;
+  border-left: 10px solid #60a5fa;
+  border-top: 7px solid transparent;
+  border-bottom: 7px solid transparent;
+  border-radius: 0;
+  animation: none;
+}
 .connectionCard {
   display: flex;
   flex-direction: column;

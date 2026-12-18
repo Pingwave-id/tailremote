@@ -1,4 +1,5 @@
 import { createJitterBufferController, setViewerOffer, supportsEfficientHEVC } from './codec.js';
+import { createPlaybackController } from './playback.js';
 import { api } from './api.js';
 import { resolveOfferMaxSize } from './display-mode.js';
 import { t } from './i18n.js';
@@ -543,37 +544,43 @@ export function initSession({
         video.onloadeddata = null;
         markFirstFrameReady();
       };
-      let autoplayBlocked = false;
-      const ensureVideoPlaying = () => {
+      const showPlaybackPrompt = () => {
+        if (current !== session || hostUpdating) return;
+        const connection = $('connection');
+        if (connection.classList.contains('failed') || !$('authForm').hidden) return;
+        clearSlowConnect();
+        connection.hidden = false;
+        connection.classList.add('blocked');
+        $('connectionTitle').textContent = t('conn.tapToStart');
+        $('connectionSub').textContent = t('conn.tapToStartSub');
+        $('connectionSub').hidden = false;
+      };
+      const playback = createPlaybackController(video, {
+        getAudio: () => Boolean(getPrefs()?.audio),
+        onChange: ({ needsGesture }) => {
+          if (current === session && !needsGesture) $('connection').classList.remove('blocked');
+          refreshSound();
+        },
+        onBlocked: showPlaybackPrompt,
+      });
+      const ensureVideoPlaying = (force = false) => {
         if (current !== session || video.srcObject !== stream) return;
-        video.muted = autoplayBlocked || !getPrefs()?.audio;
-        refreshSound();
-        video.play().catch(() => {
-          if (current === session && !video.muted) {
-            autoplayBlocked = true;
-            video.muted = true;
-            refreshSound();
-            video.play().catch(() => {});
-          }
-        });
+        playback.ensurePlaying(force);
       };
+      const bindStream = () => {
+        if (video.srcObject === stream) video.srcObject = null;
+        video.srcObject = stream;
+        ensureVideoPlaying(true);
+      };
+      session.ensurePlaying = ensureVideoPlaying;
       session.applyAudio = () => {
-        autoplayBlocked = false;
-        ensureVideoPlaying();
+        playback.reset();
+        ensureVideoPlaying(true);
         refreshSound();
       };
-      session.tryAutoUnmute = () => {
-        if (!autoplayBlocked || current !== session || !getPrefs()?.audio || !video.muted || !video.srcObject) return;
-        autoplayBlocked = false;
-        video.muted = false;
-        refreshSound();
-        video.play().catch(() => {
-          if (current === session) {
-            autoplayBlocked = true;
-            video.muted = true;
-            refreshSound();
-          }
-        });
+      session.unlockPlayback = () => {
+        if (current !== session || video.srcObject !== stream) return;
+        playback.unlock();
       };
       const jb = createJitterBufferController(pc, () => current === session);
       session.stopJb = jb.stop;
@@ -582,11 +589,13 @@ export function initSession({
         stream.addTrack(track);
         if (track.kind === 'video') {
           jb.setReceiver(receiver);
-          video.srcObject = stream;
-          ensureVideoPlaying();
+          bindStream();
           track.onunmute = () => {
             if (current === session && video.paused) ensureVideoPlaying();
           };
+        } else if (video.srcObject === stream) {
+          // WebKit can keep a black frame when a track arrives after srcObject was bound.
+          bindStream();
         }
       };
       pc.oniceconnectionstatechange = () => {
@@ -600,8 +609,8 @@ export function initSession({
         lastIceState = pc.iceConnectionState || lastIceState;
         if (pc.connectionState === 'connected') {
           clearAutoReconnect(true);
-          if (!video.srcObject && stream.getVideoTracks().length > 0) video.srcObject = stream;
-          ensureVideoPlaying();
+          if (!video.srcObject && stream.getVideoTracks().length > 0) bindStream();
+          else ensureVideoPlaying();
           scheduleFirstFrameWatchdog();
           scheduleHide();
           jb.start();
@@ -712,9 +721,14 @@ export function initSession({
     }
   };
 
-  const unlockAutoplayAudio = () => current?.tryAutoUnmute?.();
-  stage.addEventListener('pointerdown', unlockAutoplayAudio, { capture: true, passive: true });
-  window.addEventListener('keydown', unlockAutoplayAudio, { capture: true, passive: true });
+  const unlockPlayback = () => current?.unlockPlayback?.();
+  for (const target of [stage, $('connection')]) {
+    for (const type of ['pointerdown', 'pointerup', 'touchend']) {
+      target.addEventListener(type, unlockPlayback, { capture: true, passive: true });
+    }
+    target.addEventListener('click', unlockPlayback, { capture: true });
+  }
+  window.addEventListener('keydown', unlockPlayback, { capture: true, passive: true });
 
   video.onplaying = () => {
     if (hostUpdating) return;
@@ -726,6 +740,7 @@ export function initSession({
     }
     clearTimeout(connectOverlayTimer);
     clearSlowConnect();
+    $('connection').classList.remove('blocked');
     $('connection').hidden = true;
     refreshSound();
     if (!panel.open) stage.focus({ preventScroll: true });
@@ -745,16 +760,6 @@ export function initSession({
     }
     if (state === 'connected' && video.srcObject) {
       const session = current;
-      const playVideo = () => {
-        if (current !== session) return;
-        video.play().catch(() => {
-          if (current === session && !video.muted) {
-            video.muted = true;
-            refreshSound();
-            video.play().catch(() => {});
-          }
-        });
-      };
       if (event?.type === 'visibilitychange') {
         session.sendRaw('request-keyframe');
         if (touchViewer) {
@@ -763,10 +768,10 @@ export function initSession({
           requestAnimationFrame(() => {
             if (current !== session || document.visibilityState !== 'visible') return;
             if (!video.srcObject) video.srcObject = activeStream;
-            playVideo();
+            session.ensurePlaying?.(true);
           });
         } else if (video.paused) {
-          playVideo();
+          session.ensurePlaying?.(true);
         }
         clearTimeout(foregroundWatchdog);
         readInboundVideoDiag(session.pc).then((before) => {
@@ -782,7 +787,7 @@ export function initSession({
           }, 1200);
         });
       } else if (video.paused) {
-        playVideo();
+        session.ensurePlaying?.(true);
       }
     }
   };

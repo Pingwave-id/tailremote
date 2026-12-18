@@ -38,6 +38,8 @@
   "conn.diagIce": "ホストに接続中…",
   "conn.diagNoVideo": "接続済み · 映像を待機中…",
   "conn.diagDecode": "接続済み · 映像を開始中…",
+  "conn.tapToStart": "タップしてビデオを開始",
+  "conn.tapToStartSub": "ブラウザーが自動再生を一時停止しました。",
   "conn.addVirtual": "仮想ディスプレイを追加",
   "conn.sameDevice": "これは自身のデスクトップです。TailRemote メニューから別のデバイスを選んでください。",
   "conn.displayGone": "このディスプレイは切断されました。",

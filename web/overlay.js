@@ -196,6 +196,7 @@ export function initOverlay({
       completedUpdateVersion = null;
       const session = getCurrent();
       if (session?.pc.connectionState === 'connected') {
+        $('connection').classList.remove('blocked');
         $('connection').hidden = true;
         $('connectionSub').hidden = true;
         session.armFirstFrameWatchdog?.();
@@ -443,6 +444,7 @@ export function initOverlay({
     $('connectionSub').hidden = true;
     clearConnectOverlay();
     $('connection').hidden = false;
+    $('connection').classList.remove('blocked');
     $('connection').classList.toggle('failed', failed);
     $('connectionTitle').textContent = title;
     $('authForm').hidden = true;
