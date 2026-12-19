@@ -3,6 +3,25 @@
 All notable changes to TailRemote are documented in this file.
 Each release section is the single source of truth for GitHub Release notes (extracted via `python3 scripts/extract-changelog.py <version>`).
 
+## v2.3.0 (2026-12-19)
+
+### Highlights
+- **Selected upstream v2.3.0 security and reliability adoption**: Integrated upstream hardening for TailRTC SDP, DTLS, SRTCP, and SCTP parsing, Windows privileged boundaries, updater and installer ACLs, firewall rules, WinHTTP redirects, settings ACLs, direct-auth rate limiting, and clipboard privacy while preserving this fork's own update feed and UI customizations.
+- **Opus stereo audio and Windows playback device tracking**: Negotiated stereo Opus audio end-to-end and followed Windows default playback device changes automatically.
+- **Windows streaming and input fixes**: Improved WGC capture cadence, timer resolution, pointer handling, bitrate preservation across reconfiguration, H.264 Main profile probing, fullscreen system key locking, Ctrl+Wheel routing, stale mouse button release, cursor hiding, fractional wheel accumulation, and held-key release on disconnect.
+- **Direct Network and Tailscale reliability**: Resolved active IPv4 link-local `169.254.x.x` Direct Network ICE candidates, failed closed on invalid Tailscale Serve status JSON, and kept WinRT MTA initialized across the WGC tray bridge server lifetime.
+- **Web and clipboard polish**: Added manual display mode controls for phone viewers, Opus stereo SDP offers, clipboard paste timeouts, multi-file export, bounded Windows clipboard text reads, and TailHTTP TCP_NODELAY.
+
+### Fixes
+- **TailRTC protocol hardening**: Added bounded SDP parsing, control-character rejection, DTLS and SRTCP validation, SCTP checks, and Opus stereo fmtp handling.
+- **Windows privileged boundary hardening**: Added protected staging directories, reparse-point checks, service install path trust, VDD named pipe flags, installer ACLs, and firewall rule boundaries.
+- **Windows update and install safety**: Rejected WinHTTP HTTPS downgrades, passed uninstall paths through the environment, and tightened updater payload verification and installer cleanup.
+- **Windows auth and privacy**: Added direct-auth rate limiting, settings ACLs, concealed clipboard filtering, and session-user clipboard file reads.
+- **Viewer and input fixes**: Added manual display controls, Ctrl+Wheel routing, stale button release, cursor hiding, fractional wheel accumulation, and held-key release on disconnect.
+- **Build and packaging**: Pinned actions and tools, added privileged boundary tests, and refreshed the own GitHub release feed.
+
+This fork adopts selected upstream v2.3.0 changes. HDR10 and wide-gamut streaming, macOS and Linux-only changes, release-notes update dialogs, and the large Windows/web refactors are not included.
+
 ## v2.2.1 (2026-12-18)
 
 ### Fixes
