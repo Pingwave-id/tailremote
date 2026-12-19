@@ -215,6 +215,23 @@ def main() -> int:
             else:
                 raise RuntimeError("Failed to recover from corrupted localStorage prefs and select display")
 
+            # Regression: legacy prefs with only fps=30 must not be inferred as Data Saver (30 fps / 3 Mbps cap)
+            time.sleep(0.3)  # let any in-flight offer from the previous cycle land before snapshotting
+            cdp.evaluate("localStorage.setItem('tailremote.display.disp-1', JSON.stringify({fps: 30}))", session_id)
+            offers_before = len(offer_requests)
+            cdp.evaluate("document.getElementById('reconnect').click()", session_id)
+            deadline = time.monotonic() + 10.0
+            while time.monotonic() < deadline:
+                if len(offer_requests) > offers_before:
+                    break
+                time.sleep(0.05)
+            else:
+                raise RuntimeError("No offer sent after legacy fps=30 prefs reload")
+            legacy_offer = offer_requests[-1]
+            if legacy_offer.get("fps") != 60 or legacy_offer.get("maxBitrateMbps") is not None:
+                raise RuntimeError(f"Legacy fps=30 prefs incorrectly capped the stream: {legacy_offer!r}")
+            time.sleep(1.0)  # let the mock connect/auto-reconnect cycle settle before display-switch checks
+
             # Regression (#25): switching displays pushes history, but mouse Back/Forward on #stage must NOT navigate
             cdp.evaluate(
                 """(() => {

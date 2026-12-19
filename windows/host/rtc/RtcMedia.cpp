@@ -253,6 +253,7 @@ VideoPipeline::VideoPipeline(Display display,
                             }
                         }
                         const int fps = std::max(1, stats->captureFps.load(std::memory_order_relaxed));
+                        desktop->setSoftwareCaptureFps(fps);
                         const auto desiredSize = targetSizeFor(currentDisplay, fps);
                         if (desiredSize.width != desktop->width() || desiredSize.height != desktop->height()) {
                             resetSoftwareBridgeRecovery(bridgeRecovery);

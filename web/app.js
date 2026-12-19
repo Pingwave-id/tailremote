@@ -406,8 +406,9 @@ function startViewer() {
     } catch {}
     prefs = Object.fromEntries(Object.entries(DEFAULTS).map(([key, value]) => [key, saved[key] ?? value]));
     if (saved.dataSaver === undefined) {
+      // Legacy fps <= 30 alone does not imply Data Saver; it may reflect a previous 30 Hz display or viewer.
       const oldBitrate = String(saved.maxBitrate ?? '');
-      prefs.dataSaver = oldBitrate === '1' || oldBitrate === '6' || (typeof saved.fps === 'number' && saved.fps <= 30);
+      prefs.dataSaver = oldBitrate === '1' || oldBitrate === '6';
     } else {
       prefs.dataSaver = Boolean(prefs.dataSaver);
     }

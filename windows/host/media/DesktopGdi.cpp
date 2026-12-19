@@ -151,7 +151,7 @@ CaptureResult Desktop::captureSecureGdi(unsigned timeout, bool showCursor, std::
     lastShowCursor_ = showCursor;
     if (!convert(composited_.Get(), err)) return CaptureResult::Error;
     received_ = true;
-    nextGdiCaptureAt_ = GetTickCount64() + 33;
+    nextGdiCaptureAt_ = GetTickCount64() + gdiCaptureIntervalMs(softwareCaptureFps_);
     return CaptureResult::Frame;
 }
 
@@ -324,7 +324,7 @@ CaptureResult Desktop::captureSoftwareGdi(unsigned timeout, bool showCursor, std
     cursorEmbedded_ = false;
     lastShowCursor_ = showCursor;
     received_ = true;
-    nextGdiCaptureAt_ = GetTickCount64() + 33;
+    nextGdiCaptureAt_ = GetTickCount64() + gdiCaptureIntervalMs(softwareCaptureFps_);
     return CaptureResult::Frame;
 }
 } // namespace tv

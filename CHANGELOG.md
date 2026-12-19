@@ -3,6 +3,13 @@
 All notable changes to TailRemote are documented in this file.
 Each release section is the single source of truth for GitHub Release notes (extracted via `python3 scripts/extract-changelog.py <version>`).
 
+## v2.3.0-beta1 (2026-12-19)
+
+### Fixes
+- **Viewer stuck at 30 fps after upgrade**: legacy viewer preferences that only stored `fps=30` (from an older 30 Hz display or viewer) were inferred as Data Saver, silently capping every session at 30 fps and 3 Mbps. Data Saver is now only inferred from the legacy explicit low bitrate choices, so Auto mode negotiates the best frame rate the display and viewer support again. Users who intentionally use Data Saver keep it, since the mode is saved explicitly.
+- **Windows software capture honoring the negotiated frame rate**: the GDI software capture fallback spaced frames at a fixed 33 ms (about 30 fps) regardless of the negotiated rate. It now derives its capture interval from the negotiated fps (60/90/120 included), so software-capture hosts are no longer capped at 30 fps.
+- **Session diagnostics**: the session stats endpoint now reports the active capture mode (`dxgi`, `wgc`, `wgc_bridge`, `gdi_software`, `gdi_secure`) alongside the encoder, making fps bottlenecks identifiable from the diagnostics already collected.
+
 ## v2.3.0 (2026-12-19)
 
 ### Highlights

@@ -18,6 +18,11 @@ inline constexpr uint64_t kDesktopFallbackGraceMs = 2000;
 inline constexpr uint64_t kSoftwareBridgeProbeMs = 2000;
 inline constexpr uint64_t kActiveStreamLivenessTimeoutMs = 8000;
 
+// Minimum spacing between software GDI captures for the negotiated frame rate.
+inline constexpr uint64_t gdiCaptureIntervalMs(int fps) {
+    return fps >= 1 ? std::max<uint64_t>(1, 1000 / static_cast<uint64_t>(fps)) : 33;
+}
+
 inline DuplicationErrorKind classifyDuplicationError(long hr) {
     const uint32_t code = static_cast<uint32_t>(hr);
     switch (code) {

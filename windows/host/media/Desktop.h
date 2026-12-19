@@ -58,6 +58,7 @@ public:
     bool isSoftwareCapture() const { return softwareGdiFallback_; }
     uint32_t probedBridgePid() const { return probedBridgePid_; }
     void setSoftwareBridgeRecoveryPolicy(uint64_t probeDelayMs, uint32_t suppressedPid);
+    void setSoftwareCaptureFps(int fps) { softwareCaptureFps_ = fps >= 1 ? fps : 30; }
     int width() const { return width_; }
     int height() const { return height_; }
     bool cursorEmbedded() const { return cursorEmbedded_; }
@@ -110,6 +111,7 @@ private:
     uint32_t probedBridgePid_ = 0;
     uint32_t suppressedBridgePid_ = 0;
     uint64_t softwareBridgeProbeDelayMs_ = 2000;
+    int softwareCaptureFps_ = 30;
     HDC memDc_{};
     HBITMAP dibSection_{};
     HGDIOBJ oldBitmap_{};

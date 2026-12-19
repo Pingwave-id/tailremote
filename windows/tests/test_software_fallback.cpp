@@ -46,6 +46,14 @@ static void testSoftwareFallbackPolicy() {
     CHECK(!shouldUseSoftwareGdiFallback(true, true, false, false));
     CHECK(!shouldUseSoftwareGdiFallback(true, false, true, false));
     CHECK(!shouldUseSoftwareGdiFallback(true, false, false, true));
+
+    // Software GDI capture spacing follows the negotiated frame rate, not a fixed 30 fps.
+    CHECK(gdiCaptureIntervalMs(30) == 33);
+    CHECK(gdiCaptureIntervalMs(60) == 16);
+    CHECK(gdiCaptureIntervalMs(90) == 11);
+    CHECK(gdiCaptureIntervalMs(120) == 8);
+    CHECK(gdiCaptureIntervalMs(0) == 33);
+    CHECK(gdiCaptureIntervalMs(-5) == 33);
 }
 
 static void testBgraToNv12Bt709Colors() {

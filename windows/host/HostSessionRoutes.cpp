@@ -319,7 +319,8 @@ void registerSessionRoutes(http::Server& srv, bool isDirect, const bool& test,
         auto& s = *session->stats;
         std::lock_guard lock(s.mutex);
         auto doc = MutJsonDoc::object();
-        doc.root().set("encoderImplementation", s.backend)
+        doc.root().set("capture", s.capture)
+                  .set("encoderImplementation", s.backend)
                   .set("powerEfficientEncoder", !s.backend.empty() && s.backend != "h264_mf_software")
                   .set("framesEncoded", s.frames)
                   .set("frameWidth", s.width)
