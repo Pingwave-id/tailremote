@@ -3,6 +3,14 @@
 All notable changes to TailRemote are documented in this file.
 Each release section is the single source of truth for GitHub Release notes (extracted via `python3 scripts/extract-changelog.py <version>`).
 
+## v2.3.0-beta4 (2026-12-19)
+
+### Fixes
+- **Desktop viewer stuck at a low codec level**: failed decoder capability probes in the web viewer were cached forever, so one transient failure (occluded window, busy GPU) pinned that browser to a low H.264 level and a downscaled, blurry stream. Failed probes are now retried on every connection and the capability cache was reset.
+- **Beta builds are now labeled**: prerelease builds carry a build-time beta flag shown as "beta" in the Windows panel footer, exposed as `update.beta` in the host status payload (web viewer title and diagnostics), and marked "(beta)" in the iOS hub version footer. Stable builds are unaffected.
+- **iOS viewer back button**: the viewer screen now has a clear back button (chevron plus "Hosts") at the top left instead of only a small grid icon at the top right.
+- **Prerelease Windows artifacts**: tag builds now keep the full prerelease version in artifact names and in the binary beta flag instead of collapsing to the numeric base version.
+
 ## v2.3.0-beta3 (2026-12-19)
 
 ### Fixes

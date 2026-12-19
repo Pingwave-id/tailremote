@@ -62,7 +62,7 @@ struct HubView: View {
                 Section {
                     HStack {
                         Spacer()
-                        Text("TailRemote \(updates.currentVersion)")
+                        Text("TailRemote \(updates.currentVersion)\(updates.isBeta ? " (beta)" : "")")
                             .font(.footnote)
                             .foregroundStyle(.secondary)
                         Spacer()

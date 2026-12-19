@@ -20,6 +20,8 @@
 	<string>$(MARKETING_VERSION)</string>
 	<key>CFBundleVersion</key>
 	<string>$(CURRENT_PROJECT_VERSION)</string>
+	<key>TRBuildChannel</key>
+	<string>$(TR_BUILD_CHANNEL)</string>
 	<key>CFBundleURLTypes</key>
 	<array>
 		<dict>

@@ -91,6 +91,9 @@ private:
 // Reads FILEVERSION from the current executable's version resource (fallback "1.0.0").
 std::string currentVersion();
 
+// True when this build was produced from a prerelease version (e.g. 2.3.0-beta1).
+bool isBetaBuild();
+
 // Compares two semver strings; returns true if remote > current.
 bool isNewerVersion(const std::string& remote, const std::string& current);
 

@@ -34,7 +34,7 @@ function fittedSize(width, height, fps, blockSize, frame, second, maxSide = Infi
   ];
 }
 
-const MC_CACHE_KEY = 'tr.mc.v1';
+const MC_CACHE_KEY = 'tr.mc.v2';
 
 function readMediaCapCache() {
   try {
@@ -54,11 +54,15 @@ async function cachedDecodingCheck(key, video, predicate) {
   const info = await navigator.mediaCapabilities.decodingInfo({ type: 'webrtc', video }).catch(() => null);
   if (!info) return false;
   const ok = Boolean(predicate(info));
-  try {
-    const fresh = readMediaCapCache();
-    fresh.map[key] = ok;
-    localStorage.setItem(MC_CACHE_KEY, JSON.stringify(fresh));
-  } catch {}
+  // Cache only positives: a transient probe failure (occluded tab, busy GPU)
+  // must not pin this browser to a low codec level forever.
+  if (ok) {
+    try {
+      const fresh = readMediaCapCache();
+      fresh.map[key] = ok;
+      localStorage.setItem(MC_CACHE_KEY, JSON.stringify(fresh));
+    } catch {}
+  }
   return ok;
 }
 

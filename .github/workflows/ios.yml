@@ -129,6 +129,8 @@ jobs:
 
       - name: Archive unsigned app
         if: steps.signing.outputs.enabled != 'true'
+        env:
+          TR_BUILD_CHANNEL: ${{ contains(github.ref_name, '-') && 'beta' || 'stable' }}
         run: |
           set -euo pipefail
           xcodebuild archive \
@@ -138,6 +140,7 @@ jobs:
             -destination 'generic/platform=iOS' \
             -archivePath build/TailRemote.xcarchive \
             -derivedDataPath build/DerivedData \
+            TR_BUILD_CHANNEL="$TR_BUILD_CHANNEL" \
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO
 
@@ -145,6 +148,7 @@ jobs:
         if: steps.signing.outputs.enabled == 'true'
         env:
           IOS_TEAM_ID: ${{ secrets.IOS_TEAM_ID }}
+          TR_BUILD_CHANNEL: ${{ contains(github.ref_name, '-') && 'beta' || 'stable' }}
         run: |
           set -euo pipefail
           xcodebuild archive \
@@ -154,6 +158,7 @@ jobs:
             -destination 'generic/platform=iOS' \
             -archivePath build/TailRemote.xcarchive \
             -derivedDataPath build/DerivedData \
+            TR_BUILD_CHANNEL="$TR_BUILD_CHANNEL" \
             CODE_SIGN_STYLE=Manual \
             DEVELOPMENT_TEAM="$IOS_TEAM_ID" \
             PROVISIONING_PROFILE_SPECIFIER="${{ steps.signing_setup.outputs.profile_uuid }}" \

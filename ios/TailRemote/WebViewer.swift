@@ -81,18 +81,23 @@ struct ViewerScreen: View {
             }
             VStack {
                 HStack {
-                    Spacer()
                     Button {
                         onExit()
                     } label: {
-                        Image(systemName: "rectangle.grid.2x2.fill")
-                            .font(.system(size: 13, weight: .semibold))
-                            .foregroundStyle(.white)
-                            .frame(width: 38, height: 38)
-                            .background(.black.opacity(0.55), in: Circle())
-                            .overlay(Circle().strokeBorder(.white.opacity(0.18), lineWidth: 1))
+                        HStack(spacing: 4) {
+                            Image(systemName: "chevron.left")
+                                .font(.system(size: 13, weight: .semibold))
+                            Text("Hosts")
+                                .font(.system(size: 13, weight: .semibold))
+                        }
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 12)
+                        .frame(height: 38)
+                        .background(.black.opacity(0.55), in: Capsule())
+                        .overlay(Capsule().strokeBorder(.white.opacity(0.18), lineWidth: 1))
                     }
-                    .accessibilityLabel("Hosts")
+                    .accessibilityLabel("Back to hosts")
+                    Spacer()
                 }
                 Spacer()
             }

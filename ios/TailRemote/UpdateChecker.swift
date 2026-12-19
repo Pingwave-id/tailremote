@@ -23,6 +23,7 @@ final class UpdateChecker: ObservableObject {
     @Published private(set) var skippedVersion: String
 
     let currentVersion: String
+    let isBeta: Bool
     private let defaults: UserDefaults
     private var promptedVersion: String?
 
@@ -34,6 +35,7 @@ final class UpdateChecker: ObservableObject {
         } else {
             self.currentVersion = "0"
         }
+        self.isBeta = (Bundle.main.object(forInfoDictionaryKey: "TRBuildChannel") as? String) == "beta"
         self.skippedVersion = defaults.string(forKey: Self.skippedKey) ?? ""
     }
 

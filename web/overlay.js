@@ -418,7 +418,7 @@ export function initOverlay({
     const host = getHost();
     const prefs = getPrefs();
     const platform = `Web Viewer (${navigator.userAgent})`;
-    const version = host?.update?.current || host?.version || 'unknown';
+    const version = (host?.update?.current || host?.version || 'unknown') + (host?.update?.beta ? '-beta' : '');
     const ctx = redactToken(diag.context || 'Web Viewer');
     const err = redactToken(diag.error || 'Unknown error');
     const session = getCurrent();

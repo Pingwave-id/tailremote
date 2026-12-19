@@ -52,6 +52,18 @@ test('still auto-selects HEVC on desktop Chrome with hardware decode', async () 
   assert.equal(await supportsEfficientHEVC(HOST_CODECS, RECEIVER_CODECS, DISPLAY, 60), true);
 });
 
+test('does not cache failed decoder probes', async () => {
+  setBrowser('Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, Gecko) Chrome/159.0.0.0 Safari/537.36', async () => {
+    probeCalls++;
+    return { supported: true, smooth: false, powerEfficient: true };
+  });
+  assert.equal(await supportsEfficientHEVC(HOST_CODECS, RECEIVER_CODECS, DISPLAY, 60), false);
+  const firstCalls = probeCalls;
+  assert.ok(firstCalls > 0);
+  assert.equal(await supportsEfficientHEVC(HOST_CODECS, RECEIVER_CODECS, DISPLAY, 60), false);
+  assert.ok(probeCalls > firstCalls, 'failed probe must be retried, not served from cache');
+});
+
 test('setViewerOffer upgrades Main profile levels and skips packetization-mode=0', async () => {
   setBrowser('Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/159.0.0.0', async () => ({
     supported: true, smooth: true, powerEfficient: true,

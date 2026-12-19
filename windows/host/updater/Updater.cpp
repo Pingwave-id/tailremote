@@ -101,6 +101,14 @@ std::string archKeyBase() {
 
 } // namespace
 
+bool isBetaBuild() {
+#if defined(TV_IS_BETA) && TV_IS_BETA
+    return true;
+#else
+    return false;
+#endif
+}
+
 std::string currentVersion() {
     auto self = detail::selfExecutablePath();
     if (!self.empty()) {

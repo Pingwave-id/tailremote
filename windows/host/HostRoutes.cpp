@@ -141,6 +141,7 @@ void replyEmpty(Res& res, int status) {
 }
 void writeUpdateStatus(MutJsonVal out, const updater::RemoteSnapshot& s) {
     out.set("current", s.current);
+    out.set("beta", updater::isBetaBuild());
     const char* stateStr = "idle";
     switch (s.phase) {
     case updater::RemotePhase::Idle:        stateStr = "idle"; break;

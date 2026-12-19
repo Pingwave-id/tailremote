@@ -8,6 +8,7 @@ settings:
   base:
     MARKETING_VERSION: "2.3.0"
     CURRENT_PROJECT_VERSION: "1"
+    TR_BUILD_CHANNEL: "stable"
     SWIFT_VERSION: "5.0"
     IPHONEOS_DEPLOYMENT_TARGET: "16.0"
 targets:
