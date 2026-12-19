@@ -80,6 +80,13 @@ function hasCompatibleHEVC(receiverCodecs) {
   return false;
 }
 
+export function isIOSWebKit(nav = typeof navigator !== 'undefined' ? navigator : null) {
+  if (!nav) return false;
+  const ua = String(nav.userAgent || '');
+  if (/\b(?:iPhone|iPad|iPod)\b/i.test(ua)) return true;
+  return /\bMacintosh\b/i.test(ua) && Number(nav.maxTouchPoints || 0) > 1;
+}
+
 export async function probeHEVCLevel(display, fps, requirePowerEfficient = true) {
   if (!navigator.mediaCapabilities?.decodingInfo) return null;
   const { pixelWidth: width, pixelHeight: height } = display;
@@ -119,7 +126,12 @@ export async function probeHEVCLevel(display, fps, requirePowerEfficient = true)
     fmtpType,
     (info) => info.supported && info.smooth && (!requirePowerEfficient || info.powerEfficient)
   );
-  if (level || requirePowerEfficient) return level;
+  if (level) return level;
+  if (requirePowerEfficient) {
+    return isIOSWebKit()
+      ? runProbe(`${base}-pe`, fmtpType, (info) => info.supported && info.powerEfficient)
+      : null;
+  }
 
   const supportedLevel = await runProbe(`${base}-sup`, fmtpType, (info) => info.supported);
   if (supportedLevel) return supportedLevel;
