@@ -3,6 +3,11 @@
 All notable changes to TailRemote are documented in this file.
 Each release section is the single source of truth for GitHub Release notes (extracted via `python3 scripts/extract-changelog.py <version>`).
 
+## v2.3.0-beta5 (2026-12-19)
+
+### Fixes
+- **iOS viewer back navigation**: tapping a computer now pushes the viewer onto the hub navigation stack with the standard iOS back button, instead of a floating button over the remote desktop. The floating button was removed from the remote page. Auto-connect and deep links still open the viewer directly and keep the back button in sync.
+
 ## v2.3.0-beta4 (2026-12-19)
 
 ### Fixes

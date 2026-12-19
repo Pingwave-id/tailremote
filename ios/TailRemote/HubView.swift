@@ -7,9 +7,10 @@ struct HubView: View {
     @State private var showAddHost = false
     @State private var renameTarget: SavedHost?
     @State private var renameText = ""
+    @State private var path: [SavedHost] = []
 
     var body: some View {
-        NavigationStack {
+        NavigationStack(path: $path) {
             List {
                 if let info = visibleUpdate {
                     Section {
@@ -98,6 +99,31 @@ struct HubView: View {
                 }
                 Button("Cancel", role: .cancel) {
                     renameTarget = nil
+                }
+            }
+            .navigationDestination(for: SavedHost.self) { host in
+                ViewerScreen(host: host) {
+                    path = []
+                }
+                .id("\(host.id.uuidString)-\(host.urlString)")
+            }
+            .onAppear {
+                if let host = model.activeHost, path.isEmpty {
+                    path = [host]
+                }
+            }
+            .onChange(of: model.activeHost) { host in
+                if let host {
+                    if path.first?.id != host.id {
+                        path = [host]
+                    }
+                } else if !path.isEmpty {
+                    path = []
+                }
+            }
+            .onChange(of: path) { newPath in
+                if newPath.isEmpty, model.activeHost != nil {
+                    model.closeViewer()
                 }
             }
         }

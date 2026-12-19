@@ -1,6 +1,6 @@
 import Foundation
 
-struct SavedHost: Codable, Identifiable, Equatable {
+struct SavedHost: Codable, Identifiable, Equatable, Hashable {
     let id: UUID
     var name: String
     var urlString: String

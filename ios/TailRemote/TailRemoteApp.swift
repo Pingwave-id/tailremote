@@ -25,24 +25,12 @@ struct TailRemoteApp: App {
 }
 
 struct RootView: View {
-    @EnvironmentObject private var model: AppModel
     @EnvironmentObject private var updates: UpdateChecker
     @Environment(\.openURL) private var openURL
 
     var body: some View {
-        Group {
-            if let host = model.activeHost {
-                ViewerScreen(host: host) {
-                    model.closeViewer()
-                }
-                .id("\(host.id.uuidString)-\(host.urlString)")
-            } else {
-                HubView()
-            }
-        }
+        HubView()
         .preferredColorScheme(.dark)
-        .statusBarHidden(model.activeHost != nil)
-        .persistentSystemOverlays(model.activeHost != nil ? .hidden : .automatic)
         .alert(item: $updates.prompt) { info in
             Alert(
                 title: Text("Update Available"),

@@ -30,7 +30,6 @@ struct ViewerScreen: View {
                         isLoading = false
                     }
                 )
-                .ignoresSafeArea()
             }
             if hostURL != nil && isLoading && loadError == nil {
                 VStack(spacing: 12) {
@@ -79,30 +78,6 @@ struct ViewerScreen: View {
                 .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
                 .padding(24)
             }
-            VStack {
-                HStack {
-                    Button {
-                        onExit()
-                    } label: {
-                        HStack(spacing: 4) {
-                            Image(systemName: "chevron.left")
-                                .font(.system(size: 13, weight: .semibold))
-                            Text("Hosts")
-                                .font(.system(size: 13, weight: .semibold))
-                        }
-                        .foregroundStyle(.white)
-                        .padding(.horizontal, 12)
-                        .frame(height: 38)
-                        .background(.black.opacity(0.55), in: Capsule())
-                        .overlay(Capsule().strokeBorder(.white.opacity(0.18), lineWidth: 1))
-                    }
-                    .accessibilityLabel("Back to hosts")
-                    Spacer()
-                }
-                Spacer()
-            }
-            .padding(.horizontal, 10)
-            .padding(.top, 6)
         }
         .onAppear(perform: activateAudioSession)
         .onDisappear {
