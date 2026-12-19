@@ -722,7 +722,7 @@ int main(void)
         "v=0\r\nm=video 9 UDP/TLS/RTP/SAVPF 114 115\r\na=ice-ufrag:u\r\na=ice-pwd:p\r\n"
         "a=fingerprint:sha-256 AA\r\na=rtpmap:114 H265/90000\r\na=fmtp:114 profile-id=99999999999999\r\n"
         "a=rtpmap:115 rtx/90000\r\na=fmtp:115 apt=128\r\n", "H265", &offer) == 0);
-    CHECK(offer.h265_profile_id == 0 && offer.rtx_pt == 0);
+    CHECK(offer.video_codec == TAILRTC_CODEC_H265 && offer.video_pt == 114 && offer.rtx_pt == 0);
 
     printf("test_sdp: PASS\n");
     return 0;
