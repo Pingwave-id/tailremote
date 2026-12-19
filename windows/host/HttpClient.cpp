@@ -85,8 +85,11 @@ bool openGetRequest(const std::wstring& url,
         error = "Request init failed";
         return false;
     }
-    DWORD redirects = WINHTTP_OPTION_REDIRECT_POLICY_ALWAYS;
-    WinHttpSetOption(reqOut.get(), WINHTTP_OPTION_REDIRECT_POLICY, &redirects, sizeof(redirects));
+    DWORD redirects = WINHTTP_OPTION_REDIRECT_POLICY_DISALLOW_HTTPS_TO_HTTP;
+    if (!WinHttpSetOption(reqOut.get(), WINHTTP_OPTION_REDIRECT_POLICY, &redirects, sizeof(redirects))) {
+        error = "Request config failed";
+        return false;
+    }
 
     if (!WinHttpSendRequest(reqOut.get(),
                             extraHeaders ? extraHeaders : WINHTTP_NO_ADDITIONAL_HEADERS,
