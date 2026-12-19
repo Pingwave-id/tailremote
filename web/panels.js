@@ -77,7 +77,6 @@ export function installPanels({
   toolbar,
   zoom,
   touchViewer,
-  phoneViewer = false,
   input,
   getHost,
   setHost,
@@ -383,7 +382,7 @@ export function installPanels({
                 }, 1000)
               : null;
           try {
-            const created = await api('/api/displays', 'POST', viewerMatchTarget(hostData.platform));
+            const created = await api('/api/displays', 'POST', viewerMatchTarget(hostData.platform, { virtual: true }));
             if (!isSelectionCurrent(creationGeneration)) return;
             await selectDisplay(created, true, creationGeneration);
           } catch (error) {
@@ -405,7 +404,7 @@ export function installPanels({
     // Render cached displays immediately on open.
     renderDisplayList(hostSnapshot);
 
-    const showModes = !phoneViewer && hostSnapshot.displayModes !== false;
+    const showModes = hostSnapshot.displayModes !== false;
     let modeHost = null;
     const renderModeControls = (hostData) => {
       if (!modeHost || !showModes) return;
