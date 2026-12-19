@@ -30,6 +30,7 @@ if __package__:
         SmokeHTTPHandler,
         find_chrome,
         launch_chrome,
+        run_swap_ctrl_cmd_check,
     )
 else:
     from e2e.smoke.cdp import CDPClient
@@ -39,6 +40,7 @@ else:
         SmokeHTTPHandler,
         find_chrome,
         launch_chrome,
+        run_swap_ctrl_cmd_check,
     )
 
 
@@ -788,6 +790,9 @@ def main() -> int:
             time.sleep(0.2)
             if cdp.evaluate("document.getElementById('panel').open === true", session_id):
                 raise RuntimeError("Update error state without an available version unexpectedly auto-prompted")
+
+            # 7) Cross-OS Swap Ctrl / Cmd toggles and swaps ControlLeft <-> MetaLeft in binary DataChannel frames
+            run_swap_ctrl_cmd_check(cdp, session_id, status_state, wait_until)
 
             time.sleep(0.15)
 
