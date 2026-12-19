@@ -84,7 +84,7 @@ static int is_path_impaired(const tailrtc_t *rtc, uint64_t now_us)
 
 static int is_clean_lan_path(const tailrtc_t *rtc, uint64_t now_us)
 {
-    return (rtc->io_rtt_ms < 15.0 && !is_path_impaired(rtc, now_us));
+    return (rtc->io_rtt_ms < 40.0 && !is_path_impaired(rtc, now_us));
 }
 
 void tailrtc_update_playout_delay(tailrtc_t *rtc, double rtt_ms)
@@ -143,18 +143,20 @@ static void compute_pacer_params(const tailrtc_t *rtc,
             max_burst_bytes = 262144.0;
         }
     } else if (in_overuse) {
-        max_burst_bytes = (pacing_bps / 8.0) * 0.010;
-        if (max_burst_bytes < 4096.0) {
-            max_burst_bytes = 4096.0;
-        } else if (max_burst_bytes > 8192.0) {
-            max_burst_bytes = 8192.0;
+        // Bursts must still cover a video frame chunk; tiny bursts spread keyframes
+        // over ~100 ms at pacing rate and read back as false queueing delay.
+        max_burst_bytes = (pacing_bps / 8.0) * 0.020;
+        if (max_burst_bytes < 16384.0) {
+            max_burst_bytes = 16384.0;
+        } else if (max_burst_bytes > 65536.0) {
+            max_burst_bytes = 65536.0;
         }
     } else {
-        max_burst_bytes = (pacing_bps / 8.0) * 0.012;
-        if (max_burst_bytes < 6144.0) {
-            max_burst_bytes = 6144.0;
-        } else if (max_burst_bytes > 10240.0) {
-            max_burst_bytes = 10240.0;
+        max_burst_bytes = (pacing_bps / 8.0) * 0.040;
+        if (max_burst_bytes < 32768.0) {
+            max_burst_bytes = 32768.0;
+        } else if (max_burst_bytes > 262144.0) {
+            max_burst_bytes = 262144.0;
         }
     }
     if (out_pacing_bps) {

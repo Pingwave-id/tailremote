@@ -94,7 +94,7 @@ int tailrtc_bwe_on_initial_rtt(tailrtc_bwe_t *bwe, double rtt_ms, uint32_t *out_
 {
     if (!bwe || !isfinite(rtt_ms) || rtt_ms <= 0.0) return 0;
     tailrtc_bwe_on_rtt(bwe, rtt_ms, bwe->last_rate_update_us);
-    if (rtt_ms >= 20.0) return 0;
+    if (rtt_ms >= 40.0) return 0;
     if (bwe->had_overuse || bwe->num_deltas != 0) return 0;
     double start_bps;
     if (rtt_ms < 15.0) {

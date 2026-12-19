@@ -3,6 +3,11 @@
 All notable changes to TailRemote are documented in this file.
 Each release section is the single source of truth for GitHub Release notes (extracted via `python3 scripts/extract-changelog.py <version>`).
 
+## v2.3.0-beta3 (2026-12-19)
+
+### Fixes
+- **Blurry remote desktop on direct paths with 15-40 ms RTT**: video pacing treated those paths as impaired WAN paths with a burst allowance smaller than one 1080p frame, spreading keyframes over about 100 ms and reading back as false queueing delay, which pinned congestion control to roughly 2-5 Mbps and left desktop text soft. Pacing bursts now cover whole frames on every path, clean-path detection extends to 40 ms RTT, and the initial bitrate boost applies up to 40 ms, so direct connections ramp to full quality instead of staying bitrate-starved. Also fixed a constant NaN expression in the BWE test that MSVC rejects.
+
 ## v2.3.0-beta2 (2026-12-19)
 
 ### Fixes

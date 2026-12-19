@@ -906,17 +906,21 @@ static void test_initial_rtt_bwe_start(void)
     tailrtc_bwe_t bwe;
     uint32_t bps = 0;
 
-    /* WAN / DERP (>= 20 ms) or unmeasured (0 ms): stay at 4 Mbps */
+    /* Unmeasured (0 ms): stay at 4 Mbps */
     tailrtc_bwe_init(&bwe, 300000u, 25000000u);
     CHECK(tailrtc_bwe_on_initial_rtt(&bwe, 0.0, &bps) == 0);
-    CHECK(tailrtc_bwe_on_initial_rtt(&bwe, 20.0, &bps) == 0);
-    CHECK(tailrtc_bwe_on_initial_rtt(&bwe, 45.0, &bps) == 0);
     CHECK(bwe.target_bps == 4000000u);
 
-    /* Home Wi-Fi (15 <= rtt < 20 ms): jump immediately to 10 Mbps */
-    CHECK(tailrtc_bwe_on_initial_rtt(&bwe, 15.0, &bps) == 1);
+    /* Direct paths with 15 <= rtt < 40 ms: jump immediately to 10 Mbps */
+    CHECK(tailrtc_bwe_on_initial_rtt(&bwe, 20.0, &bps) == 1);
     CHECK(bps == 10000000u);
     CHECK(bwe.target_bps == 10000000u);
+    CHECK(tailrtc_bwe_on_initial_rtt(&bwe, 15.0, &bps) == 0); /* idempotent: already at 10 Mbps */
+
+    /* Far WAN / DERP (>= 40 ms): stay at 4 Mbps */
+    tailrtc_bwe_init(&bwe, 300000u, 25000000u);
+    CHECK(tailrtc_bwe_on_initial_rtt(&bwe, 45.0, &bps) == 0);
+    CHECK(bwe.target_bps == 4000000u);
 
     /* LAN (< 15 ms): jump immediately to 12 Mbps, idempotent on second call */
     tailrtc_bwe_init(&bwe, 300000u, 25000000u);
@@ -1145,7 +1149,8 @@ static void test_wan_app_limited_burst_and_lan_ramp(void)
     tailrtc_bwe_init(&rtt_bwe, 300000u, 60000000u);
     tailrtc_bwe_on_rtt(&rtt_bwe, 0.0, 1000000LL);
     tailrtc_bwe_on_rtt(&rtt_bwe, -5.0, 1000000LL);
-    tailrtc_bwe_on_rtt(&rtt_bwe, 0.0 / 0.0, 1000000LL);
+    volatile double zero = 0.0;
+    tailrtc_bwe_on_rtt(&rtt_bwe, zero / zero, 1000000LL); /* NaN: MSVC rejects constant 0.0/0.0 */
     CHECK(rtt_bwe.rtt_ms == 0.0 && rtt_bwe.min_rtt_ms == 0.0);
     tailrtc_bwe_on_rtt(&rtt_bwe, 5.0, 1000000LL);
     CHECK(rtt_bwe.rtt_ms == 5.0 && rtt_bwe.min_rtt_ms == 5.0);
