@@ -258,8 +258,11 @@ function startViewer() {
     const active = Boolean(document.fullscreenElement);
     syncFullscreenButton();
     refreshBadges();
-    if (active) navigator.keyboard?.lock?.(['Escape']).catch(() => {});
-    else navigator.keyboard?.unlock?.();
+    if (active) navigator.keyboard?.lock?.()?.catch?.(() => {});
+    else {
+      navigator.keyboard?.unlock?.();
+      input?.releaseAll?.();
+    }
   });
   const onViewportChange = () => {
     syncFullscreenButton();
