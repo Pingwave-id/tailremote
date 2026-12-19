@@ -85,3 +85,35 @@ test('generate-latest-json emits own-repo Windows and iOS release manifest', () 
     rmSync(work, { recursive: true, force: true });
   }
 });
+
+test('generate-latest-json accepts numeric-base artifact names for prerelease versions', () => {
+  const work = mkdtempSync(join(tmpdir(), 'tailremote-update-prerelease-test-'));
+  try {
+    const artifacts = join(work, 'artifacts');
+    mkdirSync(artifacts);
+    const files = {
+      'TailRemote-9.9.9-windows-x64-setup.exe': 'setup-bytes',
+      'TailRemote-9.9.9-windows-x64.zip': 'zip-bytes',
+    };
+    for (const [name, body] of Object.entries(files)) writeFileSync(join(artifacts, name), body);
+    const outputPath = join(work, 'latest.json');
+
+    execFileSync(process.execPath, [
+      join(repoRoot, 'scripts/generate-latest-json.mjs'),
+      '--version', '9.9.9-beta1',
+      '--tag', 'v9.9.9-beta1',
+      '--repo', 'Pingwave-id/tailremote',
+      '--artifacts-dir', artifacts,
+      '--output', outputPath,
+    ], { cwd: repoRoot, stdio: 'pipe' });
+
+    const manifest = JSON.parse(readFileSync(outputPath, 'utf8'));
+    assert.equal(manifest.version, '9.9.9-beta1');
+    assert.deepEqual(Object.keys(manifest.platforms).sort(), ['windows-x64', 'windows-x64-setup']);
+    assert.deepEqual(manifest.platforms['windows-x64'].urls, [
+      'https://github.com/Pingwave-id/tailremote/releases/download/v9.9.9-beta1/TailRemote-9.9.9-windows-x64.zip',
+    ]);
+  } finally {
+    rmSync(work, { recursive: true, force: true });
+  }
+});

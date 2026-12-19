@@ -45,11 +45,17 @@ if (!version) {
 
 const files = existsSync(artifactsDir) ? readdirSync(artifactsDir) : [];
 
+// Prerelease tags (e.g. 2.3.0-beta1) keep the full version in the manifest,
+// but Windows artifacts are named with the numeric base version (2.3.0).
+const fileVersion = version.replace(/-.*$/, '');
+const named = (suffix) => (f) =>
+  f === `TailRemote-${version}-${suffix}` || f === `TailRemote-${fileVersion}-${suffix}`;
+
 const matchers = [
-  ['macos-arm64', (f) => f === `TailRemote-${version}-arm64.zip`],
-  ['windows-x64-setup', (f) => f === `TailRemote-${version}-windows-x64-setup.exe`],
-  ['windows-x64', (f) => f === `TailRemote-${version}-windows-x64.zip`],
-  ['ios', (f) => f === `TailRemote-${version}-signed.ipa`],
+  ['macos-arm64', named('arm64.zip')],
+  ['windows-x64-setup', named('windows-x64-setup.exe')],
+  ['windows-x64', named('windows-x64.zip')],
+  ['ios', named('signed.ipa')],
   ['linux-arch-x86_64', (f) => /^tailremote-.*\.pkg\.tar\.zst$/.test(f)],
 ];
 
