@@ -284,8 +284,12 @@ if(TAILREMOTE_BUILD_TESTS)
   target_link_libraries(test_session_bitrate PRIVATE host)
   add_test(NAME test_session_bitrate COMMAND test_session_bitrate)
 
+  add_executable(test_privileged_boundaries tests/test_privileged_boundaries.cpp)
+  target_link_libraries(test_privileged_boundaries PRIVATE host)
+  add_test(NAME test_privileged_boundaries COMMAND test_privileged_boundaries)
+
   if(MSVC)
-    foreach(_tv_test test_json test_i18n test_capture_fit test_software_fallback test_software_pipeline test_transfer_path test_miniqr test_tailopus test_lzma_bcj test_wake_on_lan test_direct_network test_input test_virtual_display_mode test_tailnet_serve test_browser_select test_setup_error test_disconnect_lock test_session_bitrate)
+    foreach(_tv_test test_json test_i18n test_capture_fit test_software_fallback test_software_pipeline test_transfer_path test_miniqr test_tailopus test_lzma_bcj test_wake_on_lan test_direct_network test_input test_virtual_display_mode test_tailnet_serve test_browser_select test_setup_error test_disconnect_lock test_session_bitrate test_privileged_boundaries)
       target_compile_options(${_tv_test} PRIVATE /utf-8)
     endforeach()
   endif()
