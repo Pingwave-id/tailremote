@@ -3,6 +3,12 @@
 All notable changes to TailRemote are documented in this file.
 Each release section is the single source of truth for GitHub Release notes (extracted via `python3 scripts/extract-changelog.py <version>`).
 
+## v2.3.0-beta2 (2026-12-19)
+
+### Fixes
+- **Blurry desktop text after motion stops (Windows)**: after scrolling or dragging, static text could stay soft because P-frames kept predicting from a low-quality motion frame. The Windows video pipeline now sends one intra refresh frame once the post-motion settle burst completes, so stationary text re-encodes sharply instead of staying smeared.
+- **Sharper first frame (Windows)**: the startup bitrate budget rose from 0.06 to 0.09 bits per pixel, giving the initial keyframe and early motion frames more headroom before congestion control adapts the rate.
+
 ## v2.3.0-beta1 (2026-12-19)
 
 ### Fixes

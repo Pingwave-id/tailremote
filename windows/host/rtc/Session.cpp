@@ -12,6 +12,8 @@ namespace tv {
 namespace {
 constexpr int kMinBitrateBps = 300000;
 constexpr int kDefaultBweStartBps = 4000000;
+// Bits per pixel for the startup keyframe; higher keeps initial desktop text sharp.
+constexpr double kStartBitrateBpp = 0.09;
 
 std::string toUpperAscii(std::string s) {
     for (auto& c : s) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
@@ -55,7 +57,7 @@ Session::Session(Rtc& rtc, Display display, int fps, int maxBitrate, bool showCu
     stats->captureFps.store(fps, std::memory_order_relaxed);
     stats->showCursor.store(showCursor, std::memory_order_relaxed);
     stats->maxBitrate = maxBitrate;
-    startBitrate_ = std::clamp(int(width * height * fps * 0.06), 1500000, 16000000);
+    startBitrate_ = std::clamp(int(width * height * fps * kStartBitrateBpp), 1500000, 16000000);
 
     tailrtc_config_t cfg{};
     cfg.user_data = this;
@@ -332,7 +334,7 @@ bool Session::answer(const std::string& offer, const std::string& ip, bool audio
         const int nativeH = std::max(2, static_cast<int>(std::max<LONG>(0, display_.bounds.bottom - display_.bounds.top)));
         const PixelSize fitted = fittedPixelSize(nativeW, nativeH, fps_, fitPolicy_.limits,
                                                  fitPolicy_.maxWidth, fitPolicy_.maxHeight);
-        startBitrate_ = std::clamp(int(double(fitted.width) * double(fitted.height) * fps_ * 0.06), 1500000, 16000000);
+        startBitrate_ = std::clamp(int(double(fitted.width) * double(fitted.height) * fps_ * kStartBitrateBpp), 1500000, 16000000);
         startVideoLocked(encCodec, h264Profile, fitPolicy_);
         syncAudioLocked(audio && st.audio_enabled != 0);
     } else {
@@ -422,7 +424,7 @@ bool Session::switchDisplay(Display display, std::optional<int> fps, std::option
     const int nativeH = std::max(2, static_cast<int>(std::max<LONG>(0, display.bounds.bottom - display.bounds.top)));
     const PixelSize fitted = fittedPixelSize(nativeW, nativeH, nextFps, fitPolicy_.limits,
                                              fitPolicy_.maxWidth, fitPolicy_.maxHeight);
-    startBitrate_ = std::clamp(int(double(fitted.width) * double(fitted.height) * nextFps * 0.06), 1500000, 16000000);
+    startBitrate_ = std::clamp(int(double(fitted.width) * double(fitted.height) * nextFps * kStartBitrateBpp), 1500000, 16000000);
     const bool rateChanged = (fps_ != nextFps || maxBitrate_ != nextCap || startBitrate_ != prevStartBitrate);
     if (showCursor) stats->showCursor.store(*showCursor, std::memory_order_relaxed);
     if (rateChanged) {

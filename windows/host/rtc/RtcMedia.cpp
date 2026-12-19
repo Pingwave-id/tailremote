@@ -231,6 +231,7 @@ VideoPipeline::VideoPipeline(Display display,
 
                     bool valid = false;
                     int settleRemaining = 0;
+                    bool settleRefreshPending = false;
                     int lastPacedFps = 0;
                     double pacedTsUs = -1.0;
                     auto lastSent = std::chrono::steady_clock::time_point{};
@@ -323,6 +324,7 @@ VideoPipeline::VideoPipeline(Display display,
                             consecutiveErrors = 0;
                             consecutiveDesktopSwitches = 0;
                             settleRemaining = 6;
+                            settleRefreshPending = true;
                         }
                         valid |= changed;
 
@@ -331,6 +333,14 @@ VideoPipeline::VideoPipeline(Display display,
                         if (valid && (changed || kfPending || now - lastSent >= stillInterval())) {
                             const int rate = std::max(300000, targetBitrate_.load(std::memory_order_relaxed));
                             bool key = stats->forceKeyFrame.exchange(false, std::memory_order_acq_rel);
+                            // One intra refresh after motion settles so static text re-encodes
+                            // instead of predicting indefinitely from a soft motion frame.
+                            if (key) {
+                                settleRefreshPending = false;
+                            } else if (!changed && settleRemaining == 0 && settleRefreshPending) {
+                                key = true;
+                                settleRefreshPending = false;
+                            }
                             if (encoder && (fps > openedFps || fps * 2 < openedFps || encoderForCpuInput != desktop->isSoftwareCapture())) {
                                 encoder.reset();
                                 failed.clear();
@@ -351,6 +361,7 @@ VideoPipeline::VideoPipeline(Display display,
                                     appliedBitrate = rate;
                                     encoderForCpuInput = (desktop->texture() == nullptr);
                                     key = true;
+                                    settleRefreshPending = false;
                                     std::lock_guard lock(stats->mutex);
                                     stats->backend = implementation;
                                     stats->width = desktop->width();
