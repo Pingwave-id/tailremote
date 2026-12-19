@@ -11,7 +11,7 @@ final class UpdateChecker: ObservableObject {
     }
 
     // Change these two URLs when serving the feed from your own domain.
-    static let feedURL = URL(string: "https://updates.tailremote.com/latest.json")!
+    static let feedURL = URL(string: "https://github.com/Pingwave-id/tailremote/releases/latest/download/latest.json")!
     static let fallbackUpdateURL = URL(string: "https://github.com/Pingwave-id/tailremote/releases")!
 
     private static let skippedKey = "tailremote.skippedUpdateVersion"

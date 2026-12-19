@@ -215,7 +215,10 @@ final class AppModelTests: XCTestCase {
 final class UpdateCheckerTests: XCTestCase {
     @MainActor
     func testFeedAndFallbackURLsStayConfigured() {
-        XCTAssertEqual(UpdateChecker.feedURL.absoluteString, "https://updates.tailremote.com/latest.json")
+        XCTAssertEqual(
+            UpdateChecker.feedURL.absoluteString,
+            "https://github.com/Pingwave-id/tailremote/releases/latest/download/latest.json"
+        )
         XCTAssertEqual(
             UpdateChecker.fallbackUpdateURL.absoluteString,
             "https://github.com/Pingwave-id/tailremote/releases"

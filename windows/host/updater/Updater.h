@@ -7,7 +7,8 @@
 
 namespace tv::updater {
 
-inline constexpr const wchar_t* kManifestUrl = L"https://updates.tailremote.com/latest.json";
+inline constexpr const wchar_t* kManifestUrl =
+    L"https://github.com/Pingwave-id/tailremote/releases/latest/download/latest.json";
 
 struct UpdateInfo {
     std::string version;
@@ -102,7 +103,7 @@ std::string computeFileSha256(const std::wstring& filePath);
 // Checks whether a PE file has a valid Authenticode signature via WinVerifyTrust.
 bool isAuthenticodeSigned(const std::wstring& filePath);
 
-// Checks https://updates.tailremote.com/latest.json for an update.
+// Checks the configured release manifest for an update.
 CheckResult checkForUpdates(const std::string& resolvedLang, bool manual,
                             const std::string& skippedVersion,
                             const std::wstring& manifestUrlOverride = L"");

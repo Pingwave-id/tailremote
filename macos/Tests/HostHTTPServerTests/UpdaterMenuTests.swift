@@ -232,7 +232,7 @@ final class UpdaterMenuTests: XCTestCase {
             "platforms": [
                 "macos": [
                     "version": version,
-                    "url": "https://updates.tailremote.com/downloads/TailRemote-\(version).zip",
+                    "url": "https://example.com/downloads/TailRemote-\(version).zip",
                     "sha256": String(repeating: "a", count: 64),
                 ],
             ],

@@ -29,9 +29,9 @@ function sha256File(filePath) {
 const args = parseArgs(process.argv);
 const version = String(args.version || '').replace(/^v/, '');
 const tag = args.tag || `v${version}`;
-const repo = args.repo || process.env.GITHUB_REPOSITORY || 'tailremote/tailremote';
+const repo = args.repo || process.env.GITHUB_REPOSITORY || 'Pingwave-id/tailremote';
 const artifactsDir = args['artifacts-dir'] || 'release-artifacts';
-const r2Base = (args['r2-base'] || 'https://dl.tailremote.com/releases').replace(/\/+$/, '');
+const r2Base = typeof args['r2-base'] === 'string' ? args['r2-base'].replace(/\/+$/, '') : '';
 const outputPath = args.output || 'latest.json';
 const notes = (typeof args.notes === 'string' && args.notes.trim()) ||
   (typeof args['notes-file'] === 'string' && existsSync(args['notes-file'])
@@ -47,29 +47,28 @@ const files = existsSync(artifactsDir) ? readdirSync(artifactsDir) : [];
 
 const matchers = [
   ['macos-arm64', (f) => f === `TailRemote-${version}-arm64.zip`],
-  ['macos-x86_64', (f) => f === `TailRemote-${version}-x86_64.zip`],
   ['windows-x64-setup', (f) => f === `TailRemote-${version}-windows-x64-setup.exe`],
   ['windows-x64', (f) => f === `TailRemote-${version}-windows-x64.zip`],
+  ['ios', (f) => f === `TailRemote-${version}-signed.ipa`],
   ['linux-arch-x86_64', (f) => /^tailremote-.*\.pkg\.tar\.zst$/.test(f)],
 ];
 
-const required = [`TailRemote-${version}-arm64.zip`, `TailRemote-${version}-arm64.dmg`,
-  `TailRemote-${version}-windows-x64.zip`, `TailRemote-${version}-windows-x64-setup.exe`];
-const missing = required.filter(name => !files.includes(name));
-if (missing.length) throw new Error('Missing release artifacts: ' + missing.join(', '));
 const platforms = {};
 for (const [platformKey, match] of matchers) {
   const filename = files.find(match);
   if (!filename) continue;
   const fullPath = join(artifactsDir, filename);
+  const urls = [`https://github.com/${repo}/releases/download/${tag}/${filename}`];
+  if (r2Base) urls.push(`${r2Base}/${tag}/${filename}`);
   platforms[platformKey] = {
     version,
-    urls: [
-      `https://github.com/${repo}/releases/download/${tag}/${filename}`,
-      `${r2Base}/${tag}/${filename}`,
-    ],
+    urls,
     sha256: sha256File(fullPath),
   };
+}
+
+if (Object.keys(platforms).length === 0) {
+  throw new Error(`No release artifacts for v${version} found in ${artifactsDir}`);
 }
 
 let notesI18n = undefined;
@@ -87,4 +86,4 @@ const manifest = {
 
 mkdirSync(dirname(outputPath), { recursive: true });
 writeFileSync(outputPath, JSON.stringify(manifest, null, 2) + '\n', 'utf8');
-console.log(`Generated ${outputPath} for v${version} with platforms: ${Object.keys(platforms).join(', ') || '(none)'}`);
+console.log(`Generated ${outputPath} for v${version} with platforms: ${Object.keys(platforms).join(', ')}`);

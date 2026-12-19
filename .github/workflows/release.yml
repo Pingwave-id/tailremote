@@ -437,15 +437,21 @@ jobs:
         if: needs.meta.outputs.windows_signing == 'signpath'
         env:
           RELEASE_NOTES: ${{ inputs.notes }}
+          R2_PUBLIC_BASE: ${{ secrets.R2_PUBLIC_BASE }}
         run: |
           printf '%s' "$RELEASE_NOTES" > release-notes.txt
           mkdir -p updates-site
+          R2_ARGS=()
+          if [[ -n "$R2_PUBLIC_BASE" ]]; then
+            R2_ARGS=(--r2-base "$R2_PUBLIC_BASE")
+          fi
           node scripts/generate-latest-json.mjs \
             --version "${{ needs.meta.outputs.version }}" \
             --tag "${{ needs.meta.outputs.tag }}" \
             --repo "${{ github.repository }}" \
             --artifacts-dir release-artifacts \
             --notes-file release-notes.txt \
+            "${R2_ARGS[@]}" \
             --output updates-site/latest.json
           cat updates-site/latest.json
 

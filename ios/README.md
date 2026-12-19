@@ -23,11 +23,11 @@ Small native SwiftUI wrapper around the TailRemote web viewer. It is meant for p
 
 The app compares its `MARKETING_VERSION` with the version in:
 
-`https://updates.tailremote.com/latest.json`
+`https://github.com/Pingwave-id/tailremote/releases/latest/download/latest.json`
 
 If the feed has a newer version, the app shows an alert and an in-app banner. The **Update** button opens `platforms.ios.urls[0]` when the feed provides one, otherwise the repository releases page. **Later** skips that version; **Check for Updates** still prompts manually.
 
-The feed URL and fallback URL are constants in `ios/TailRemote/UpdateChecker.swift`. Change both there if you move the feed to your own domain.
+The feed and fallback URLs are constants in `ios/TailRemote/UpdateChecker.swift`. The feed is published as the `latest.json` asset of this repository's GitHub Releases. GitHub release assets are only reachable without authentication when the repository is public; for a private repository, host `latest.json` and the installers on a public HTTPS endpoint and change `feedURL` there.
 
 ## CI and signing
 

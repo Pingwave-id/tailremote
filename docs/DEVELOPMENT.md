@@ -74,7 +74,9 @@ git tag v2.2.0
 git push origin v2.2.0
 ```
 
-`.github/workflows/build-windows.yml` builds and tests Windows x64, then publishes a GitHub Release with the changelog section as notes and the unsigned `.zip` plus `-setup.exe` attached. A missing or invalid changelog section fails the release instead of publishing empty notes.
+`.github/workflows/build-windows.yml` builds and tests Windows x64, then publishes a GitHub Release with the changelog section as notes, the unsigned `.zip` plus `-setup.exe`, and a generated `latest.json` attached. A missing or invalid changelog section fails the release instead of publishing empty notes.
+
+The Windows and Apple apps check `https://github.com/Pingwave-id/tailremote/releases/latest/download/latest.json`. That asset must be downloaded from a public repository or a public mirror for unauthenticated update checks to work. To publish a new version, bump the version in `windows/CMakeLists.txt`, `windows/build.ps1`, `windows/release.ps1` and `ios/project.yml`, add a `## vX.Y.Z` section to `CHANGELOG.md`, commit, then push tag `vX.Y.Z`.
 
 ---
 

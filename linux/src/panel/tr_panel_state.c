@@ -465,7 +465,7 @@ void tr_panel_populate_preview_state(tr_panel_state_t *st) {
         st->update_available = true;
         snprintf(st->update_latest, sizeof(st->update_latest), "%s", preview_upd);
         snprintf(st->update_release_url, sizeof(st->update_release_url),
-                 "https://github.com/LewisOrton/tailremote/releases/tag/v%s", preview_upd);
+                 "https://github.com/Pingwave-id/tailremote/releases/tag/v%s", preview_upd);
     }
 
     st->share_tab = TR_TAB_TAILSCALE;
