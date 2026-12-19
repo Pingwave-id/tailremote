@@ -15,10 +15,8 @@ struct Active { std::string owner, displayID, hostIP; bool direct = false; std::
 using SessionMap = tv::FlatMap<std::string, Active>;
 struct AuthFailures {
     tv::FlatMap<std::string, std::vector<std::chrono::steady_clock::time_point>> byPeer;
-    std::vector<std::chrono::steady_clock::time_point> global;
     void clear() {
         byPeer.clear();
-        global.clear();
     }
 };
 void reply(Res& res, const MutJsonDoc& body, int status = 200);
