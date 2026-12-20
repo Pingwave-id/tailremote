@@ -24,7 +24,7 @@ from typing import Any
 
 if __package__:
     from .e2e.smoke.cdp import CDPClient
-    from .e2e.smoke.web_checks import run_direct_touch_pan_and_drag_check, run_display_panel_scroll_check, run_folder_drop_error_check, run_touch_cursor_pulse_check
+    from .e2e.smoke.web_checks import run_desktop_hover_60hz_pacing_check, run_direct_touch_pan_and_drag_check, run_display_panel_scroll_check, run_folder_drop_error_check, run_touch_cursor_pulse_check
     from .e2e.smoke.web_harness import (
         MOCK_STATUS,
         Diagnostics,
@@ -37,7 +37,7 @@ if __package__:
     )
 else:
     from e2e.smoke.cdp import CDPClient
-    from e2e.smoke.web_checks import run_direct_touch_pan_and_drag_check, run_display_panel_scroll_check, run_folder_drop_error_check, run_touch_cursor_pulse_check
+    from e2e.smoke.web_checks import run_desktop_hover_60hz_pacing_check, run_direct_touch_pan_and_drag_check, run_display_panel_scroll_check, run_folder_drop_error_check, run_touch_cursor_pulse_check
     from e2e.smoke.web_harness import (
         MOCK_STATUS,
         Diagnostics,
@@ -813,6 +813,7 @@ def main() -> int:
             run_touch_cursor_pulse_check(cdp, f"http://127.0.0.1:{port}", status_state, wait_until)
             run_direct_touch_pan_and_drag_check(cdp, f"http://127.0.0.1:{port}", status_state, wait_until)
             run_folder_drop_error_check(cdp, f"http://127.0.0.1:{port}", status_state, wait_until)
+            run_desktop_hover_60hz_pacing_check(cdp, f"http://127.0.0.1:{port}", status_state, wait_until)
 
             time.sleep(0.15)
 
