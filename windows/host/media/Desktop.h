@@ -57,7 +57,8 @@ public:
     const uint8_t* nv12Data() const { return softwareGdiFallback_ ? nv12Buffer_.data() : nullptr; }
     bool isSoftwareCapture() const { return softwareGdiFallback_; }
     uint32_t probedBridgePid() const { return probedBridgePid_; }
-    void setSoftwareBridgeRecoveryPolicy(uint64_t probeDelayMs, uint32_t suppressedPid);
+    void setSoftwareBridgeRecoveryPolicy(uint64_t probeDelayMs, uint32_t suppressedPid,
+                                         uint64_t suppressedUntilMs = 0);
     void setSoftwareCaptureFps(int fps) { softwareCaptureFps_ = fps >= 1 ? fps : 30; }
     int width() const { return width_; }
     int height() const { return height_; }
@@ -110,6 +111,7 @@ private:
     bool softwareGdiRecoverable_ = false;
     uint32_t probedBridgePid_ = 0;
     uint32_t suppressedBridgePid_ = 0;
+    uint64_t suppressedBridgeUntilMs_ = 0;
     uint64_t softwareBridgeProbeDelayMs_ = 2000;
     int softwareCaptureFps_ = 30;
     HDC memDc_{};
