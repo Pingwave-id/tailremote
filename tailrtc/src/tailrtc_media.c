@@ -65,18 +65,23 @@ int tailrtc_maybe_send_rtcp_sr(tailrtc_t *rtc)
     return sent_count;
 }
 
-static int is_path_impaired(const tailrtc_t *rtc, uint64_t now_us)
+static int is_path_actively_impaired(const tailrtc_t *rtc)
 {
     int in_overuse = (rtc->bwe.bw_state == TAILRTC_BW_OVERUSE || rtc->bwe.rate_state == 2);
-    if (in_overuse || rtc->bwe.qdelay_ms >= 8.0 || rtc->bwe.last_loss_rate >= 0.005) {
+    return (in_overuse || rtc->bwe.qdelay_ms >= 35.0 || rtc->bwe.last_loss_rate >= 0.02);
+}
+
+static int is_path_impaired(const tailrtc_t *rtc, uint64_t now_us)
+{
+    if (is_path_actively_impaired(rtc)) {
         return 1;
     }
-    if (rtc->last_impairment_us > 0 && now_us <= rtc->last_impairment_us + 8000000ULL) {
+    if (rtc->last_impairment_us > 0 && now_us <= rtc->last_impairment_us + 3000000ULL) {
         return 1;
     }
     if (rtc->bwe.had_overuse &&
         (rtc->bwe.last_decrease_us <= 0 ||
-         (int64_t)now_us <= rtc->bwe.last_decrease_us + 5000000LL)) {
+         (int64_t)now_us <= rtc->bwe.last_decrease_us + 3000000LL)) {
         return 1;
     }
     return 0;
@@ -84,7 +89,10 @@ static int is_path_impaired(const tailrtc_t *rtc, uint64_t now_us)
 
 static int is_clean_lan_path(const tailrtc_t *rtc, uint64_t now_us)
 {
-    return (rtc->io_rtt_ms < 40.0 && !is_path_impaired(rtc, now_us));
+    // min_rtt is the path base RTT (queueing spikes excluded); keep the fork's
+    // 40 ms clean-path threshold measured on 15-40 ms direct paths (beta3).
+    double base_rtt = (rtc->bwe.min_rtt_ms > 0.0) ? rtc->bwe.min_rtt_ms : rtc->io_rtt_ms;
+    return (base_rtt < 40.0 && !is_path_impaired(rtc, now_us));
 }
 
 void tailrtc_update_playout_delay(tailrtc_t *rtc, double rtt_ms)
@@ -152,6 +160,8 @@ static void compute_pacer_params(const tailrtc_t *rtc,
             max_burst_bytes = 65536.0;
         }
     } else {
+        // Fork beta3 already sizes non-overuse bursts to whole frames
+        // (32768 floor), above upstream's raised 49152 cap; keep fork values.
         max_burst_bytes = (pacing_bps / 8.0) * 0.040;
         if (max_burst_bytes < 32768.0) {
             max_burst_bytes = 32768.0;
@@ -343,7 +353,7 @@ void tailrtc_handle_rtcp_packet(tailrtc_t *rtc, uint8_t *rx_buf, size_t len)
             if (ev.got_fir) rtc->fir_count++;
             if (ev.got_nack) rtc->nack_count++;
             tailrtc_mutex_unlock(&rtc->stats_lock);
-            if (ev.got_nack && ev.nack_seq_count > 0) {
+            if (ev.got_nack && ev.nack_seq_count >= 4u) {
                 rtc->last_impairment_us = now_us;
                 update_pd = 1;
             }
@@ -369,10 +379,7 @@ void tailrtc_handle_rtcp_packet(tailrtc_t *rtc, uint8_t *rx_buf, size_t len)
                 rtc->available_outgoing_bitrate_bps = rtc->bwe.target_bps;
                 rtc->target_bitrate_bps = rtc->bwe.target_bps;
                 tailrtc_mutex_unlock(&rtc->stats_lock);
-                if (rtc->bwe.bw_state == TAILRTC_BW_OVERUSE ||
-                    rtc->bwe.rate_state == 2 ||
-                    rtc->bwe.qdelay_ms >= 8.0 ||
-                    rtc->bwe.last_loss_rate >= 0.005) {
+                if (is_path_actively_impaired(rtc)) {
                     rtc->last_impairment_us = now_us;
                     update_pd = 1;
                 }
@@ -528,7 +535,7 @@ int tailrtc_drain_tx_slab(tailrtc_t *rtc)
     refill_pacer_tokens(rtc, &pacing_bps, &max_burst_bytes);
     uint64_t now_us = tailrtc_now_us();
     int in_overuse = (rtc->bwe.bw_state == TAILRTC_BW_OVERUSE || rtc->bwe.rate_state == 2);
-    if (in_overuse || rtc->bwe.qdelay_ms >= 8.0 || rtc->bwe.last_loss_rate >= 0.005) {
+    if (is_path_actively_impaired(rtc)) {
         rtc->last_impairment_us = now_us;
     }
     int clean_lan = is_clean_lan_path(rtc, now_us);
