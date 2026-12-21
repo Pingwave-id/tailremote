@@ -143,7 +143,7 @@ export function installTouchInput({
     clickPulseTimer = setTimeout(() => {
       clickPulseTimer = null;
       if (state.buttons === 0) touchCursor.classList.remove('pressed');
-    }, 95);
+    }, 45);
   }
   if (touchViewer && 'onChange' in zoom) zoom.onChange = renderCursor;
 
