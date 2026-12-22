@@ -280,8 +280,9 @@ bool serve(bool test, std::atomic_bool& quitting, void* fixtureWindow, const cha
 
     registerCommonRoutes(server, false);
     server.Get("/api/peers", [&](const Req& r, Res& res){
-        if (!local(r)) return replyError(res, "Local settings required", 403);
-        if (!test) updaterMgr.checkIfStale(resolvedLanguage(), "");
+        // Authenticated remote Tailscale viewers (verified by registerTailnetAuth
+        // above) may list peers; only local requests trigger the updater check.
+        if (local(r) && !test) updaterMgr.checkIfStale(resolvedLanguage(), "");
         std::vector<TailnetPeer> peers;
         bool online = false;
         {std::lock_guard lock(mutex); online = !net.authority.empty(); peers = net.peers;}
