@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { installTouchInput, trackpadGain } from '../web/input-touch.js';
+import { installTouchInput, mouseGain } from '../web/input-touch.js';
 import { createZoom, createDesktopView } from '../web/zoom.js';
 
 function createFakeClock() {
@@ -475,11 +475,11 @@ test('viewport resize mid-gesture keeps pinch and cursor clamping safe', () => {
   assert.equal(h.state.buttons, 0);
 });
 
-test('trackpadGain scales monotonically with frame width and step size', () => {
-  assert.equal(trackpadGain(NaN, 10), 1);
-  assert.equal(trackpadGain(1000, 2), 1);
-  assert.ok(trackpadGain(1200, 12) > trackpadGain(500, 12));
-  assert.ok(trackpadGain(1200, 12) > trackpadGain(1200, 5));
+test('mouseGain scales monotonically with frame width and step size', () => {
+  assert.equal(mouseGain(NaN, 10), 1);
+  assert.equal(mouseGain(1000, 2), 1);
+  assert.ok(mouseGain(1200, 12) > mouseGain(500, 12));
+  assert.ok(mouseGain(1200, 12) > mouseGain(1200, 5));
 });
 
 test('createDesktopView handles fit vs actual pixel scaling and scroll offsets', () => {
