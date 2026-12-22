@@ -110,6 +110,17 @@ int main() {
         CHECK(buildDirectMdnsInstanceName("My.PC") == L"My-PC._tailremote._tcp.local");
         DirectMdnsAdvertiser adv;
         CHECK(!adv.isAdvertising());
+
+        // Serve-mode TXT contract: url replaces host/port/scheme props
+        const std::string serveUrl = "https://win-box.tail1234.ts.net:7443";
+        auto tsProps = buildDirectMdnsTxtProperties("Workstation", "192.168.1.42", 7443, "https", serveUrl);
+        CHECK(tsProps.size() == 3);
+        CHECK(tsProps[0].first == "name" && tsProps[0].second == "Workstation");
+        CHECK(tsProps[1].first == "os" && tsProps[1].second == "Windows");
+        CHECK(tsProps[2].first == "url" && tsProps[2].second == serveUrl);
+        for (const auto& [k, v] : tsProps) {
+            CHECK(k != "token");
+        }
     }
 
     std::puts("test_direct_network: ALL PASSED");
