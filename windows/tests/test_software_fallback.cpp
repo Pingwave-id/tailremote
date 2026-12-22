@@ -165,47 +165,51 @@ static void testSoftwareBridgeRecoveryPolicy() {
 
     SoftwareBridgeRecoveryState state{};
     CHECK(softwareBridgeProbeIntervalMs(state) == kSoftwareBridgeProbeMs);
-    CHECK(softwareBridgeSuppressedPid(state) == 0u);
+    CHECK(softwareBridgeSuppressedPid(state, 0) == 0u);
 
     beginSoftwareBridgeRecovery(state, 100u);
     CHECK(state.probedPid == 100u);
     resetSoftwareBridgeRecovery(state);
     CHECK(state.probedPid == 0u);
     CHECK(softwareBridgeProbeIntervalMs(state) == kSoftwareBridgeProbeMs);
-    CHECK(softwareBridgeSuppressedPid(state) == 0u);
+    CHECK(softwareBridgeSuppressedPid(state, 0) == 0u);
 
     beginSoftwareBridgeRecovery(state, 100u);
-    recordSoftwareBridgeRecoveryFailure(state);
+    recordSoftwareBridgeRecoveryFailure(state, 1000);
     CHECK(state.probedPid == 0u);
     CHECK(state.consecutiveFailures == 1);
     CHECK(state.lastFailedPid == 100u);
     CHECK(softwareBridgeProbeIntervalMs(state) == 5000u);
-    CHECK(softwareBridgeSuppressedPid(state) == 0u);
+    CHECK(softwareBridgeSuppressedPid(state, 0) == 0u);
 
     // Calling recordFailure when not pending is a no-op.
-    recordSoftwareBridgeRecoveryFailure(state);
+    recordSoftwareBridgeRecoveryFailure(state, 1000);
     CHECK(state.consecutiveFailures == 1);
 
     beginSoftwareBridgeRecovery(state, 100u);
-    recordSoftwareBridgeRecoveryFailure(state);
+    recordSoftwareBridgeRecoveryFailure(state, 2000);
     CHECK(state.consecutiveFailures == 2);
     CHECK(softwareBridgeProbeIntervalMs(state) == 15000u);
-    CHECK(softwareBridgeSuppressedPid(state) == 100u);
+    CHECK(softwareBridgeSuppressedPid(state, 2000) == 100u);
+    // Suppression expires after the cooldown window.
+    CHECK(softwareBridgeSuppressedPid(state, 2000 + kSoftwareBridgeSuppressCooldownMs) == 0u);
+    CHECK(isSoftwareBridgePidSuppressed(100u, 100u, 2000, state.suppressedUntilMs));
+    CHECK(!isSoftwareBridgePidSuppressed(100u, 100u, 2000 + kSoftwareBridgeSuppressCooldownMs, state.suppressedUntilMs));
 
     // A different tray PID gets a fresh retry budget.
     beginSoftwareBridgeRecovery(state, 200u);
-    recordSoftwareBridgeRecoveryFailure(state);
+    recordSoftwareBridgeRecoveryFailure(state, 3000);
     CHECK(state.consecutiveFailures == 1);
     CHECK(state.lastFailedPid == 200u);
     CHECK(softwareBridgeProbeIntervalMs(state) == 5000u);
-    CHECK(softwareBridgeSuppressedPid(state) == 0u);
+    CHECK(softwareBridgeSuppressedPid(state, 0) == 0u);
 
     // Non-bridge recreate / display switch resets completely.
     resetSoftwareBridgeRecovery(state);
     CHECK(state.consecutiveFailures == 0);
     CHECK(state.lastFailedPid == 0u);
     CHECK(softwareBridgeProbeIntervalMs(state) == kSoftwareBridgeProbeMs);
-    CHECK(softwareBridgeSuppressedPid(state) == 0u);
+    CHECK(softwareBridgeSuppressedPid(state, 0) == 0u);
 }
 
 void testSystemCursorHiddenPolicy() {
