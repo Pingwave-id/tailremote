@@ -361,29 +361,44 @@ test('trackpad tap, move, and 480ms long-press drag', () => {
 });
 
 test('direct mode tap and drag emit expected pointer transitions', () => {
-  const h = createTouchHarness({ initialMode: 'direct' });
-  const f = h.zoom.frame;
-  const cx = f.left + f.width * 0.25;
-  const cy = f.top + f.height * 0.5;
+  const clock = createFakeClock();
+  try {
+    const h = createTouchHarness({ initialMode: 'direct' });
+    const f = h.zoom.frame;
+    const cx = f.left + f.width * 0.25;
+    const cy = f.top + f.height * 0.5;
 
-  // Direct tap
-  h.dispatchTouch('touchstart', [[cx, cy]]);
-  assert.equal(h.pointerEvents.length, 0);
-  h.dispatchTouch('touchend', []);
-  assert.deepEqual(h.pointerEvents.map((e) => [e.action, e.button]), [['down', 0], ['up', 0]]);
-  assert.ok(Math.abs(h.state.pos.x - 0.25) < 1e-6);
+    // Direct tap
+    h.dispatchTouch('touchstart', [[cx, cy]]);
+    assert.equal(h.pointerEvents.length, 0);
+    h.dispatchTouch('touchend', []);
+    assert.deepEqual(h.pointerEvents.map((e) => [e.action, e.button]), [['down', 0], ['up', 0]]);
+    assert.ok(Math.abs(h.state.pos.x - 0.25) < 1e-6);
 
-  // Direct drag
-  h.pointerEvents.length = 0;
-  h.dispatchTouch('touchstart', [[cx, cy]]);
-  h.dispatchTouch('touchmove', [[cx + 20, cy + 10]]);
-  assert.equal(h.state.buttons, 1);
-  h.dispatchTouch('touchend', []);
-  assert.equal(h.state.buttons, 0);
-  assert.deepEqual(
-    h.pointerEvents.map((e) => [e.action, e.button]),
-    [['down', 0], ['move', 0], ['up', 0]],
-  );
+    // Direct 1-finger move pans the viewport instead of dragging
+    h.pointerEvents.length = 0;
+    h.dispatchTouch('touchstart', [[cx, cy]]);
+    h.dispatchTouch('touchmove', [[cx + 20, cy + 10]]);
+    assert.equal(h.state.buttons, 0);
+    assert.equal(h.pointerEvents.length, 0);
+    h.dispatchTouch('touchend', []);
+    assert.equal(h.state.buttons, 0);
+
+    // Direct hold >= 380ms enters drag mode, moves while held, releases on touchend
+    h.pointerEvents.length = 0;
+    h.dispatchTouch('touchstart', [[cx, cy]]);
+    clock.advance(380);
+    assert.equal(h.state.buttons, 1);
+    h.dispatchTouch('touchmove', [[cx + 20, cy + 10]]);
+    h.dispatchTouch('touchend', []);
+    assert.equal(h.state.buttons, 0);
+    assert.deepEqual(
+      h.pointerEvents.map((e) => [e.action, e.button]),
+      [['move', 0], ['down', 0], ['move', 0], ['up', 0]],
+    );
+  } finally {
+    clock.restore();
+  }
 });
 
 test('two-finger tap emits right click (button = 2)', () => {
@@ -400,10 +415,11 @@ test('two-finger tap emits right click (button = 2)', () => {
 test('touchcancel mid-drag releases button with zero stuck buttons', () => {
   const clock = createFakeClock();
   try {
-    // Direct drag interrupted by touchcancel
+    // Direct hold-drag interrupted by touchcancel (move alone pans in direct mode)
     const h = createTouchHarness({ initialMode: 'direct' });
     const f = h.zoom.frame;
     h.dispatchTouch('touchstart', [[f.left + 40, f.top + 40]]);
+    clock.advance(380);
     h.dispatchTouch('touchmove', [[f.left + 70, f.top + 40]]);
     assert.equal(h.state.buttons, 1);
     assert.equal(h.touch.isTouchGestureActive(), true);
