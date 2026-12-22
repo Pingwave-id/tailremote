@@ -234,7 +234,7 @@ test('mobile UI mouseButton and keyBar closeBtn restore stage focus only when ov
   const stage = { focus() { stageFocuses++; } };
   const panel = { open: false };
   const connection = { hidden: true };
-  const mouseButton = { setAttribute() {}, onclick: null };
+  const mouseButton = { setAttribute() {}, addEventListener() {}, onclick: null };
   const keyBar = {
     hidden: true,
     innerHTML: '',

@@ -174,26 +174,28 @@ test('keyboardInset adds upward pan slack at scale 1 and restores on dismiss', (
   h.view.panBy(0, -100);
   assert.equal(h.view.frame.top, centeredTop);
 
-  // With keyboardInset = 320, user can pan upward by up to 320px at scale 1.
+  // With keyboardInset = 320, bottom slack allowance is 320px at scale 1:
+  // the frame bottom may rise up to 320px above the viewport bottom.
   h.view.setKeyboardInset(320);
   assert.equal(h.view.keyboardInset, 320);
   assert.equal(h.view.frame.top, centeredTop);
 
-  h.view.panBy(0, -180);
-  assert.ok(Math.abs(h.view.frame.top - (centeredTop - 180)) < 1e-9);
+  const minTop = h.view.viewport.top + h.view.viewport.height - h.view.frame.height - 320;
+  h.view.panBy(0, -5);
+  assert.ok(Math.abs(h.view.frame.top - (centeredTop - 5)) < 1e-9);
   assert.equal(h.video.classList.contains('kb-pan'), false);
 
-  // Panning further clamps at centeredTop - 320.
+  // Panning further up clamps at the 320px bottom-slack allowance.
   h.view.panBy(0, -500);
-  assert.ok(Math.abs(h.view.frame.top - (centeredTop - 320)) < 1e-9);
+  assert.ok(Math.abs(h.view.frame.top - minTop) < 1e-9);
 
   // Panning downward cannot go past centeredTop.
   h.view.panBy(0, 500);
   assert.ok(Math.abs(h.view.frame.top - centeredTop) < 1e-9);
 
-  // Pan up again, then dismiss keyboard -> smoothly restores to centeredTop.
-  h.view.panBy(0, -200);
-  assert.ok(Math.abs(h.view.frame.top - (centeredTop - 200)) < 1e-9);
+  // Pan up within allowance, then dismiss keyboard -> restores to centeredTop.
+  h.view.panBy(0, -5);
+  assert.ok(Math.abs(h.view.frame.top - (centeredTop - 5)) < 1e-9);
   h.view.setKeyboardInset(0);
   assert.equal(h.view.keyboardInset, 0);
   assert.ok(Math.abs(h.view.frame.top - centeredTop) < 1e-9);

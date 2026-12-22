@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { inputSender } from '../web/input.js';
-import { trackpadGain } from '../web/input-touch.js';
+import { mouseGain } from '../web/input-touch.js';
 import { installMobileUI } from '../web/mobile-ui.js';
 import { createInputHarness as createStageHarness } from './input-harness.mjs';
 
@@ -140,33 +140,29 @@ test('softKeyboard composition defers text until compositionend and cancels clea
   assert.equal(softKeyboard.value, '\u200b');
 });
 
-test('trackpadGain scales smoothly by frame width while preserving micro-move precision', () => {
-  // Portrait phone (<= 450px): always 1.0 regardless of swipe speed
-  assert.equal(trackpadGain(390, 0), 1);
-  assert.equal(trackpadGain(390, 2), 1);
-  assert.equal(trackpadGain(390, 15), 1);
-  assert.equal(trackpadGain(450, 20), 1);
-
-  // Large screen / zoomed (1100px): micro-move stays 1.0, fast swipe reaches 1.45
-  assert.equal(trackpadGain(1100, 2), 1);
-  assert.equal(trackpadGain(1100, 3), 1);
-  assert.equal(trackpadGain(1100, 15), 1.45);
-  assert.equal(trackpadGain(1600, 20), 1.45);
-
-  // Mid-size screen (775px): fast swipe hits midpoint 1.225
-  assert.equal(trackpadGain(775, 15), 1.225);
-
-  // Zero delta and non-finite inputs: 1.0 and never NaN
-  assert.equal(trackpadGain(1100, 0), 1);
-  assert.equal(trackpadGain(NaN, 0), 1);
-  assert.equal(trackpadGain(390, NaN), 1);
+test('mouseGain scales smoothly by frame width and pointer speed', () => {
+  const near = (actual, expected) => assert.ok(Math.abs(actual - expected) < 1e-9, `${actual} != ${expected}`);
+  // Narrow frame, zero speed: base gain 1
+  assert.equal(mouseGain(390, 0), 1);
+  assert.equal(mouseGain(400, 0), 1);
+  // Narrow frame, fast swipe: 1 + full accel 1.0 = 2
+  near(mouseGain(390, 1.1), 2);
+  // Wide frame: base gain grows with zoomT, zero speed keeps base only
+  near(mouseGain(1100, 0), 1.4375);
+  near(mouseGain(1100, 1.1), 2.2625);
+  near(mouseGain(1600, 1.1), 2.3);
+  // Mid-size frame at mid speed: smoothstep midpoint
+  near(mouseGain(775, 0.62), 1.6875);
+  // Non-finite inputs: 1.0 and never NaN
+  assert.equal(mouseGain(NaN, 0), 1);
+  assert.equal(mouseGain(390, NaN), 1);
 });
 
-test('dragTrackpad moves cursor and emits pointer move with held button state', () => {
+test('dragMouse moves cursor and emits pointer move with held button state', () => {
   const { sent, input } = createStageHarness();
 
   input.mouseButtonDown(0);
-  input.dragTrackpad(10, 5);
+  input.dragMouse(10, 5);
   input.mouseButtonUp(0);
 
   assert.deepEqual(
@@ -249,7 +245,7 @@ test('mouse dock button hold-and-slide enforces 3px deadzone and drags smoothly'
     input: {
       mouseButtonDown: (code) => calls.push(['down', code]),
       mouseButtonUp: (code) => calls.push(['up', code]),
-      dragTrackpad: (dx, dy) => calls.push(['drag', dx, dy]),
+      dragMouse: (dx, dy) => calls.push(['drag', dx, dy]),
       showCursor() {},
       syncCursor() {},
       isSoftKeyboardOpen: () => false,
@@ -262,7 +258,7 @@ test('mouse dock button hold-and-slide enforces 3px deadzone and drags smoothly'
     closePanel() {},
   });
 
-  // Normal click with <3px jitter never calls dragTrackpad or drifts mouseDock
+  // Normal click with <3px jitter never calls dragMouse or drifts mouseDock
   leftBtn.dispatch('pointerdown', { pointerId: 1, clientX: 100, clientY: 200 });
   leftBtn.dispatch('pointermove', { pointerId: 1, clientX: 102, clientY: 201 }); // hypot ~2.24 < 3
   leftBtn.dispatch('pointerup', { pointerId: 1, clientX: 102, clientY: 201 });
