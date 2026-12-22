@@ -3,6 +3,22 @@
 All notable changes to TailRemote are documented in this file.
 Each release section is the single source of truth for GitHub Release notes (extracted via `python3 scripts/extract-changelog.py <version>`).
 
+## v2.4.0 (2026-12-22)
+
+### Highlights
+- **Selected upstream v2.3.2 + v2.4.0 adoption (Windows and web/iOS only)**: Cherry-picked upstream fixes onto this fork's structure, preserving fork customizations (own update feed, beta labels, iOS native viewer, GDI fps and pacing fixes). macOS/Linux-only changes are not included; this fork targets Windows + web/iOS.
+- **Mobile touch gestures**: Momentum pan/scroll inertia, rubber-band overscroll bounce, one-handed tap-and-drag thumb zoom with deferred tap click, velocity-based touch mouse acceleration, and a tighter 45 ms tap pulse in the web viewer.
+- **Direct Network without Tailscale**: Direct Network now defaults on when Tailscale is not installed and no preference was ever saved, auth cookies persist across restarts, the host advertises `_tailremote._tcp` via mDNS in both Direct and Tailscale Serve modes, and authenticated remote Tailscale viewers can list peers via `GET /api/peers`.
+- **iOS/iPadOS WebKit H.265**: Automatic H.265 selection on iOS/iPadOS with explicit `fmtp level-id` insertion in Safari offers and a supported-only HEVC fallback probe.
+- **Stalled-video watchdog**: Two-stage presentation watchdog rebinds the media stream and requests a keyframe when decoded frames stop presenting (iPad Safari PWA), escalating to reconnect on repeat stalls.
+
+### Fixes
+- **Windows Remote Unlock reliability**: WGC init guarded by an SEH trampoline with DXGI fallback, remote cursor stays visible in touch-suppressed/mouseless/Session 0 states, Direct2D software render fallback for blank panels, software-bridge PID suppression cooldown expiry, updater drain and installer COM/SYSTEM launch hardening, display-mode locking, and software NV12 sample/buffer reuse.
+- **Transport and audio**: TailRTC TX slab expanded to 2048 slots with keyframe deferral under backpressure, LAN impairment thresholds raised (queueing 35 ms, loss 2%), hover settle retransmits paced past 60 Hz, NACK impairment marking throttled, SDP video port / SCTP offer leak fixes, and Opus audio payload ceiling unified at 1200 bytes.
+- **Web viewer**: Folder drops fail cleanly on read error instead of reporting partial uploads as success, 1:1 scroll position preserved across display panel refresh, touch cursor scale restored after tap, Android soft-keyboard dismissal and wheel curve fixes, offer resolution limits refreshed on preference changes, and user-facing errors sanitized of hashes/status codes.
+
+This fork adopts selected upstream v2.3.2/v2.4.0 changes for Windows and web/iOS. The binary DataChannel protocol migration, the large web hot-path refactor, HDR10/wide-gamut streaming, macOS/Linux-only changes (Ubuntu/Debian packages, Wayland portal, 120 Hz macOS virtual displays), and the upstream HostState refactor are not included.
+
 ## v2.3.0-beta5 (2026-12-19)
 
 ### Fixes
