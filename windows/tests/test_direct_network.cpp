@@ -1,4 +1,5 @@
 #include "DirectNetwork.h"
+#include "mdns/DirectMdns.h"
 #include <winsock2.h>
 #include <iphlpapi.h>
 #include <cstdio>
@@ -93,6 +94,23 @@ int main() {
     // Normal non-link-local requests never fall back to link-local interfaces
     CHECK(resolveDirectHostIP("192.168.1.20:7444", "192.168.1.55", active, linkLocal) == "192.168.1.20");
     CHECK(resolveDirectHostIP("host.local:7444", "192.168.1.55", emptyActive, linkLocal).empty());
+
+    // mDNS TXT contract (upstream baa85e2; live publish/resolve check not ported)
+    {
+        auto props = buildDirectMdnsTxtProperties("Workstation", "192.168.1.42", 7444, "http");
+        CHECK(props.size() == 5);
+        CHECK(props[0].first == "name" && props[0].second == "Workstation");
+        CHECK(props[1].first == "os" && props[1].second == "Windows");
+        CHECK(props[2].first == "host" && props[2].second == "192.168.1.42");
+        CHECK(props[3].first == "port" && props[3].second == "7444");
+        CHECK(props[4].first == "scheme" && props[4].second == "http");
+        for (const auto& [k, v] : props) {
+            CHECK(k != "token");
+        }
+        CHECK(buildDirectMdnsInstanceName("My.PC") == L"My-PC._tailremote._tcp.local");
+        DirectMdnsAdvertiser adv;
+        CHECK(!adv.isAdvertising());
+    }
 
     std::puts("test_direct_network: ALL PASSED");
     return 0;
