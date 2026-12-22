@@ -584,16 +584,16 @@ export function initOverlay({
       }
     };
   });
-  showAuth = (message = '') => {
+  showAuth = (invalid = false) => {
     showConnection(t('conn.authPlaceholder'));
     $('reconnect').hidden = true;
     authForm.reset();
     legacyToken = '';
     authForm.hidden = false;
-    $('authError').textContent = message;
-    $('authError').hidden = !message;
-    authForm.classList.toggle('invalid', Boolean(message));
-    for (const cell of authCells) cell.setAttribute('aria-invalid', String(Boolean(message)));
+    $('authError').textContent = '';
+    $('authError').hidden = true;
+    authForm.classList.toggle('invalid', Boolean(invalid));
+    for (const cell of authCells) cell.setAttribute('aria-invalid', String(Boolean(invalid)));
     authReady();
     setTimeout(() => authCells[0].focus(), 0);
   };
@@ -635,8 +635,8 @@ export function initOverlay({
       legacyToken = '';
       showConnection(t('conn.connecting'));
       await load();
-    } catch (error) {
-      showAuth(localizeError(error.message || t('conn.badToken')));
+    } catch {
+      showAuth(true);
     } finally {
       authPending = false;
       authReady();
