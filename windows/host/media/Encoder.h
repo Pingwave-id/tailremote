@@ -10,6 +10,7 @@
 
 struct IMFTransform;
 struct IMFSample;
+struct IMFMediaBuffer;
 struct IMFMediaEventGenerator;
 struct IMFDXGIDeviceManager;
 struct ICodecAPI;
