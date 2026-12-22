@@ -139,6 +139,8 @@ int tailrtc_renegotiate_offer(tailrtc_t *rtc,
  */
 int tailrtc_send_datachannel(tailrtc_t *rtc, const char *utf8, size_t len);
 
+#define TAILRTC_AUDIO_MAX_PAYLOAD 1200u
+
 /*
  * Enqueues an encoded Opus audio packet into the priority audio ring (zero malloc,
  * bypasses video pacer) for immediate SRTP transmission on the I/O thread. Thread-safe.
