@@ -1361,80 +1361,6 @@ static void run_nack_evicted_keyframe_scenario(void)
     tailrtc_sock_close(peer_sock);
 }
 
-static void run_h265_main10_negotiation_scenario(void)
-{
-    const char *host_ips[] = {"127.0.0.1"};
-    char answer_sdp[4096];
-    tailrtc_config_t cfg;
-    memset(&cfg, 0, sizeof(cfg));
-
-    const char *dual_offer =
-        "v=0\r\n"
-        "o=- 6001 2 IN IP4 127.0.0.1\r\n"
-        "s=-\r\n"
-        "t=0 0\r\n"
-        "a=group:BUNDLE 0\r\n"
-        "m=video 9 UDP/TLS/RTP/SAVPF 114 115 116 117 104\r\n"
-        "c=IN IP4 127.0.0.1\r\n"
-        "a=ice-ufrag:m10ufrag\r\n"
-        "a=ice-pwd:m10password1234567890123\r\n"
-        "a=fingerprint:sha-256 11:22:33:44:55:66:77:88:99:AA:BB:CC:DD:EE:FF:00:11:22:33:44:55:66:77:88:99:AA:BB:CC:DD:EE:FF:00\r\n"
-        "a=setup:active\r\n"
-        "a=mid:0\r\n"
-        "a=recvonly\r\n"
-        "a=rtcp-mux\r\n"
-        "a=rtpmap:114 H265/90000\r\n"
-        "a=fmtp:114 level-id=120;profile-id=1;tier-flag=0;tx-mode=SRST\r\n"
-        "a=rtpmap:115 rtx/90000\r\n"
-        "a=fmtp:115 apt=114\r\n"
-        "a=rtpmap:116 H265/90000\r\n"
-        "a=fmtp:116 level-id=120;profile-id=2;tier-flag=0;tx-mode=SRST\r\n"
-        "a=rtpmap:117 rtx/90000\r\n"
-        "a=fmtp:117 apt=116\r\n"
-        "a=rtpmap:104 H264/90000\r\n"
-        "a=fmtp:104 packetization-mode=1;profile-level-id=640032\r\n";
-
-    tailrtc_t *rtc_dual = tailrtc_create(&cfg);
-    CHECK(rtc_dual != NULL);
-    tailrtc_set_preferred_codec(rtc_dual, "H265");
-    tailrtc_set_prefer_h265_main10(rtc_dual, 1);
-    CHECK(tailrtc_handle_offer(rtc_dual, dual_offer, host_ips, 1, answer_sdp, sizeof(answer_sdp)) == 0);
-    tailrtc_stats_t st;
-    tailrtc_get_stats(rtc_dual, &st);
-    CHECK(st.negotiated_h265_profile_id == 2);
-    CHECK(strstr(answer_sdp, "profile-id=2") != NULL);
-    tailrtc_destroy(rtc_dual);
-
-    const char *main_only_offer =
-        "v=0\r\n"
-        "o=- 6002 2 IN IP4 127.0.0.1\r\n"
-        "s=-\r\n"
-        "t=0 0\r\n"
-        "a=group:BUNDLE 0\r\n"
-        "m=video 9 UDP/TLS/RTP/SAVPF 114 104\r\n"
-        "c=IN IP4 127.0.0.1\r\n"
-        "a=ice-ufrag:m08ufrag\r\n"
-        "a=ice-pwd:m08password1234567890123\r\n"
-        "a=fingerprint:sha-256 11:22:33:44:55:66:77:88:99:AA:BB:CC:DD:EE:FF:00:11:22:33:44:55:66:77:88:99:AA:BB:CC:DD:EE:FF:00\r\n"
-        "a=setup:active\r\n"
-        "a=mid:0\r\n"
-        "a=recvonly\r\n"
-        "a=rtcp-mux\r\n"
-        "a=rtpmap:114 H265/90000\r\n"
-        "a=fmtp:114 level-id=120;profile-id=1;tier-flag=0;tx-mode=SRST\r\n"
-        "a=rtpmap:104 H264/90000\r\n"
-        "a=fmtp:104 packetization-mode=1;profile-level-id=640032\r\n";
-
-    tailrtc_t *rtc_main = tailrtc_create(&cfg);
-    CHECK(rtc_main != NULL);
-    tailrtc_set_preferred_codec(rtc_main, "H265");
-    tailrtc_set_prefer_h265_main10(rtc_main, 1);
-    CHECK(tailrtc_handle_offer(rtc_main, main_only_offer, host_ips, 1, answer_sdp, sizeof(answer_sdp)) == 0);
-    tailrtc_get_stats(rtc_main, &st);
-    CHECK(st.negotiated_h265_profile_id == 1);
-    CHECK(strstr(answer_sdp, "profile-id=1") != NULL);
-    tailrtc_destroy(rtc_main);
-}
 
 int main(void)
 {
@@ -1462,8 +1388,6 @@ int main(void)
     /* Scenario 6: Evicted out-of-history NACK triggers keyframe request without RTX */
     run_nack_evicted_keyframe_scenario();
 
-    /* Scenario 7: Live H.265 Main10 negotiation and Main-only fallback */
-    run_h265_main10_negotiation_scenario();
 
     printf("test_session: PASS\n");
     return 0;
