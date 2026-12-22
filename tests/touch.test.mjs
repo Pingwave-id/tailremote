@@ -112,6 +112,22 @@ function createTouchHarness({
     observe() {}
   };
   globalThis.matchMedia = () => ({ addEventListener() {} });
+  // Inertia/settle loops schedule rAF; queue callbacks for explicit flushing.
+  const rafQueue = new Map();
+  let rafNextId = 0;
+  globalThis.requestAnimationFrame = (cb) => {
+    const id = ++rafNextId;
+    rafQueue.set(id, cb);
+    return id;
+  };
+  globalThis.cancelAnimationFrame = (id) => {
+    rafQueue.delete(id);
+  };
+  function flushAnimationFrames(ts = 16) {
+    const callbacks = [...rafQueue.values()];
+    rafQueue.clear();
+    for (const cb of callbacks) cb(ts);
+  }
 
   const stage = {
     style: {},
@@ -216,6 +232,7 @@ function createTouchHarness({
     pointerEvents,
     sent,
     dispatchTouch,
+    flushAnimationFrames,
     setStageRect,
     setMode(next) { curMode = next; },
   };
@@ -240,8 +257,11 @@ test('two-finger pinch locks on spread and maintains focal stability', () => {
   const focalV = (midStart.y - f0.top) / f0.height;
 
   h.dispatchTouch('touchstart', [p0, p1]);
-  // Spread by 100px (span 100 -> 200) with zero midpoint travel
+  // Spread by 100px (span 100 -> 200) with zero midpoint travel; this locks
+  // pinch mode, with zoom then tracked relative to the lock span (200px).
   h.dispatchTouch('touchmove', [[100, 400], [300, 400]]);
+  // Spread further to span 400 -> scale 400/200 = 2 about the same midpoint
+  h.dispatchTouch('touchmove', [[0, 400], [400, 400]]);
   assert.ok(h.zoom.scale > 1.9, `expected scale ~2, got ${h.zoom.scale}`);
   assert.equal(h.sent.filter((m) => m.type === 'wheel').length, 0);
 
@@ -448,6 +468,8 @@ test('2->1 finger lift mid-pinch and mid-scroll causes no accidental click or dr
   const h = createTouchHarness({ initialMode: 'trackpad' });
   h.dispatchTouch('touchstart', [[150, 400], [250, 400]]);
   h.dispatchTouch('touchmove', [[110, 400], [290, 400]]);
+  // Pinch locks at span 180; spreading to 280 gives scale 280/180 > 1.5
+  h.dispatchTouch('touchmove', [[60, 400], [340, 400]]);
   assert.ok(h.zoom.scale > 1.5);
   // Lift one finger -> still 1 touch remaining
   h.dispatchTouch('touchend', [[110, 400]]);
