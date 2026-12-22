@@ -380,6 +380,7 @@ export function initSession({
         },
         audio: prefs.audio,
         id: null,
+        offerMaxSize: null,
       };
       current = session;
       startSlowConnectDiag(session);
@@ -703,6 +704,7 @@ export function initSession({
         request.maxWidth = maxSize.maxWidth;
         request.maxHeight = maxSize.maxHeight;
       }
+      session.offerMaxSize = maxSize ? { maxWidth: maxSize.maxWidth, maxHeight: maxSize.maxHeight } : null;
       const answer = await api('/api/offer', 'POST', request);
       session.id = answer.sessionID;
       if (generation !== version) {

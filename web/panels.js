@@ -1,6 +1,6 @@
 import { api } from './api.js';
-import { displayModeControls, getDisplayModeVersion, viewerMatchTarget, windowsDisplayModes } from './display-mode.js';
-import { t } from './i18n.js';
+import { displayModeControls, getDisplayModeVersion, resolveOfferMaxSize, sameOfferMaxSize, viewerMatchTarget, windowsDisplayModes } from './display-mode.js';
+import { localizeError, t } from './i18n.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -192,7 +192,7 @@ export function installPanels({
       wrap.append(track, el('div', t('update.' + update.state, { version: update.available, pct }), 'updateStatus'));
       card.append(wrap);
     }
-    if (update.state === 'error') card.append(el('div', update.error || t('update.failed'), 'updateError'));
+    if (update.state === 'error') card.append(el('div', update.error ? localizeError(update.error) : t('update.failed'), 'updateError'));
     if (!busyUpdate()) {
       const actions = el('div', null, 'updateActions');
       const later = el('button', t('update.later'), 'updateSecondary');
@@ -212,7 +212,7 @@ export function installPanels({
           const result = await api('/api/update/install', 'POST');
           onHostUpdate(result.update);
         } catch (error) {
-          onHostUpdate({ ...update, state: 'error', error: error.message });
+          onHostUpdate({ ...update, state: 'error', error: error.detail || error.message });
         }
       };
       actions.append(later, button);
@@ -567,6 +567,12 @@ export function installPanels({
     save();
     refreshBadges();
     syncDataSaverUi?.(currentPrefs.dataSaver);
+    const current = getCurrent();
+    const nextMaxSize = resolveOfferMaxSize(touchViewer, getDisplay(), currentPrefs.dataSaver);
+    if (current && !sameOfferMaxSize(current.offerMaxSize, nextMaxSize)) {
+      connect();
+      return;
+    }
     updateLiveStream({
       fps: mode.fps,
       updateBitrate: true,

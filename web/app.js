@@ -1,6 +1,6 @@
 import { api } from './api.js';
 import { setAudioOffer } from './codec.js';
-import { viewerMatchTarget } from './display-mode.js';
+import { resolveOfferMaxSize, sameOfferMaxSize, viewerMatchTarget } from './display-mode.js';
 import { installDisplaySwitcher } from './display-switcher.js';
 import { initLanguage, onLanguageChange, t } from './i18n.js';
 import { createZoom, createDesktopView } from './zoom.js';
@@ -441,7 +441,8 @@ function startViewer() {
       prevSession.pc?.connectionState === 'connected' &&
       !hostUpdating &&
       prevCodec === prefs.codec &&
-      !(prefs.audio && !prevSession.audio)
+      !(prefs.audio && !prevSession.audio) &&
+      sameOfferMaxSize(prevSession.offerMaxSize, resolveOfferMaxSize(touchViewer, display, Boolean(prefs.dataSaver)))
     ) {
       try {
         while (prevSession.switching) {
