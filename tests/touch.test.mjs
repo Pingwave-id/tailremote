@@ -519,9 +519,10 @@ test('viewport resize mid-gesture keeps pinch and cursor clamping safe', () => {
 
 test('mouseGain scales monotonically with frame width and speed', () => {
   assert.equal(mouseGain(NaN, 10), 1);
-  assert.equal(mouseGain(1000, 0.1), 1);
-  assert.ok(mouseGain(1200, 1.2) > mouseGain(500, 1.2));
-  assert.ok(mouseGain(1200, 1.2) > mouseGain(1200, 0.3));
+  assert.equal(mouseGain(400, 0), 1);
+  assert.equal(mouseGain(1200, 0), 1.5);
+  assert.ok(mouseGain(1200, 1.1) > mouseGain(500, 1.1));
+  assert.ok(mouseGain(1200, 1.1) > mouseGain(1200, 0.3));
 });
 
 test('createDesktopView handles fit vs actual pixel scaling and scroll offsets', () => {
@@ -741,7 +742,7 @@ test('createDesktopView preserves physical pixel alignment across DPR, odd gutte
   assert.equal(view.frame, null);
 });
 
-test('trackpad tap pulse restores cursor after 95ms and preserves held-button pressed state', () => {
+test('trackpad tap pulse restores cursor after 45ms and preserves held-button pressed state', () => {
   const clock = createFakeClock();
   try {
     const h = createTouchHarness({ initialMode: 'trackpad', initialPos: { x: 0.5, y: 0.5 } });
@@ -771,16 +772,16 @@ test('trackpad tap pulse restores cursor after 95ms and preserves held-button pr
     clock.advance(100);
     assert.equal(h.touchCursor.classList.contains('pressed'), false);
 
-    // Rapid double-tap (< 95ms) extends pulse until 95ms after second tap
+    // Rapid double-tap (< 45ms) extends pulse until 45ms after second tap
     tapAt(200, 300);
     clock.advance(40);
     tapAt(200, 300);
-    clock.advance(60);
+    clock.advance(30);
     assert.equal(h.touchCursor.classList.contains('pressed'), true);
     clock.advance(40);
     assert.equal(h.touchCursor.classList.contains('pressed'), false);
 
-    // Hold started during an active tap pulse stays pressed past 95ms, clears on release
+    // Hold started during an active tap pulse stays pressed past 45ms, clears on release
     tapAt(200, 300);
     assert.equal(h.touchCursor.classList.contains('pressed'), true);
     clock.advance(30);
