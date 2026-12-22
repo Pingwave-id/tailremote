@@ -196,6 +196,7 @@ function createTouchHarness({
     modifiers: () => 0,
     pointAt,
     pointer,
+    commitTap: (tap, emitTap) => emitTap(tap, false),
     send: (msg) => sent.push(msg),
     transmit: (msg) => sent.push(msg),
     emitKey() {},
@@ -388,11 +389,14 @@ test('direct mode tap and drag emit expected pointer transitions', () => {
     const cx = f.left + f.width * 0.25;
     const cy = f.top + f.height * 0.5;
 
-    // Direct tap
+    // Direct tap is deferred across the one-hand zoom window (180ms):
+    // no click on touchend, move+down+up once the window expires.
     h.dispatchTouch('touchstart', [[cx, cy]]);
     assert.equal(h.pointerEvents.length, 0);
     h.dispatchTouch('touchend', []);
-    assert.deepEqual(h.pointerEvents.map((e) => [e.action, e.button]), [['down', 0], ['up', 0]]);
+    assert.equal(h.pointerEvents.length, 0);
+    clock.advance(180);
+    assert.deepEqual(h.pointerEvents.map((e) => [e.action, e.button]), [['move', 0], ['down', 0], ['up', 0]]);
     assert.ok(Math.abs(h.state.pos.x - 0.25) < 1e-6);
 
     // Direct 1-finger move pans the viewport instead of dragging
