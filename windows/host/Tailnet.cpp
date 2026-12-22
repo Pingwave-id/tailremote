@@ -14,7 +14,14 @@ struct Handle {
 } // namespace
 
 bool isTailscaleInstalled() {
-    return !resolveTailscaleExe().empty();
+    // Fork has no resolveTailscaleExe() helper; tailscale() below only ever
+    // invokes Program Files\Tailscale\tailscale.exe, so mirror that path.
+    PWSTR programFiles = nullptr;
+    if (FAILED(SHGetKnownFolderPath(FOLDERID_ProgramFiles, 0, nullptr, &programFiles)) || !programFiles)
+        return false;
+    auto exe = fs::join(fs::join(programFiles, L"Tailscale"), L"tailscale.exe");
+    CoTaskMemFree(programFiles);
+    return GetFileAttributesW(exe.c_str()) != INVALID_FILE_ATTRIBUTES;
 }
 
 std::wstring executableDirectory() {
