@@ -44,6 +44,8 @@ public:
 private:
     bool createPoolTexture(ComPtr<ID3D11Texture2D>& out, std::string* err);
     bool acquirePoolTexture(IMFSample* sample, ComPtr<ID3D11Texture2D>& out, std::string* err);
+    bool acquireSoftwareInput(DWORD nv12Size, ComPtr<IMFSample>& sample,
+                              ComPtr<IMFMediaBuffer>& buffer, std::string* err);
     bool submitSample(IMFSample* sample, int64_t pts, bool key, const Packet& callback,
                       std::string* err, bool isStaticSettle);
     bool drainOutput(const Packet& callback, std::string* err);
@@ -57,6 +59,9 @@ private:
     ComPtr<ID3D11DeviceContext> context_;
     ComPtr<ID3D11DeviceContext> captureContext_;
     ComPtr<ID3D11Texture2D> staging_;
+    ComPtr<IMFSample> swInSample_;
+    ComPtr<IMFMediaBuffer> swInBuffer_;
+    DWORD swInBufferSize_ = 0;
     struct PoolToken final : IUnknown {
         std::atomic<ULONG> refs{1};
         bool inUse() const { return refs.load(std::memory_order_acquire) > 1; }

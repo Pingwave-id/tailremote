@@ -49,6 +49,7 @@ bool serve(bool test, std::atomic_bool& quitting, void* fixtureWindow, const cha
         return false;
     }
     std::mutex mutex;
+    std::mutex displayModeMutex;
     std::mutex directServerMutex;
     Tailnet net;
     DirectConfig directCfg = test ? DirectConfig{} : loadDirectConfig();
@@ -187,7 +188,7 @@ bool serve(bool test, std::atomic_bool& quitting, void* fixtureWindow, const cha
     });
     auto registerCommonRoutes = [&](http::Server& srv, bool isDirect) {
         host_detail::registerCommonRoutes(srv, isDirect, test, physicalModes, web, local, available,
-                                          mutex, net, rtc, transfer, updaterMgr, sessions, directCfg,
+                                          mutex, displayModeMutex, net, rtc, transfer, updaterMgr, sessions, directCfg,
                                           directError, lastSessionError, lastSessionErrorAtMs,
                                           restorePending, idleSince);
     };
@@ -602,6 +603,7 @@ bool serve(bool test, std::atomic_bool& quitting, void* fixtureWindow, const cha
     maintenance.request_stop();
     maintenance.join();
     joinProgDisc();
+    updaterMgr.setOnStateChanged(nullptr);
     sessions.clear();
     if (physicalModes) restoreModes();
     return true;
