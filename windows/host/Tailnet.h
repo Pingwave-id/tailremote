@@ -220,6 +220,7 @@ bool reverseActive(const std::string& dns, bool switchDirection);
 std::string deviceName();
 std::string deviceType();
 bool launchAtLogin();
+bool lockAfterDisconnect();
 void ensureDefaultLaunchAtLogin();
 std::string resolvedLanguage();
 std::string skippedUpdateVersion();
