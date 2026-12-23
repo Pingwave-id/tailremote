@@ -77,6 +77,14 @@ Belum diverifikasi: e2e browser smoke berbasis CDP (`tests/web_smoke.py`) dan uj
 (iOS Safari H.265/watchdog, Remote Unlock Windows 10 mode SYSTEM, mDNS resolve antar-device).
 Sebaiknya dicek manual sebelum mengumumkan rilis ke pengguna.
 
+## Follow-up 2026-12-23 — versi IPA iOS diselaraskan ke 2.4.0
+
+`MARKETING_VERSION` di `ios/project.yml` masih `2.3.0` saat rilis v2.4.0 terbit, sehingga app iOS
+membandingkan versi bundle 2.3.0 dengan `latest.json` 2.4.0 dan terus meminta update, sementara
+IPA di release juga bernama/berversi 2.3.0 (loop). Diperbaiki dengan bump `MARKETING_VERSION`
+ke `2.4.0`, rebuild IPA via workflow iOS, dan mengganti aset IPA di GitHub Release v2.4.0
+(`TailRemote-2.3.0-unsigned.ipa` → `TailRemote-2.4.0-unsigned.ipa`). Isi native app tidak berubah.
+
 ## Rilis
 
 - Merge branch ini ke `main`, push, lalu tag **`v2.4.0`** di `main` dan push tag.
