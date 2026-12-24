@@ -274,59 +274,14 @@ static void stopRunningInstances() {
     Sleep(250);
 }
 
-static void enableProcessPrivilege(const wchar_t *privName) {
-    HANDLE tok = nullptr;
-    if (!OpenProcessToken(GetCurrentProcess(), TOKEN_ADJUST_PRIVILEGES | TOKEN_QUERY, &tok)) return;
-    LUID luid{};
-    if (LookupPrivilegeValueW(nullptr, privName, &luid)) {
-        TOKEN_PRIVILEGES tp{};
-        tp.PrivilegeCount = 1;
-        tp.Privileges[0].Luid = luid;
-        tp.Privileges[0].Attributes = SE_PRIVILEGE_ENABLED;
-        AdjustTokenPrivileges(tok, FALSE, &tp, sizeof(tp), nullptr, nullptr);
-    }
-    CloseHandle(tok);
-}
-
 bool hardenInstallDirAcl(const std::wstring &targetDir, std::wstring &errOut, DWORD *winErrOut) {
-    if (winErrOut) *winErrOut = 0;
-    enableProcessPrivilege(SE_TAKE_OWNERSHIP_NAME);
-    enableProcessPrivilege(SE_RESTORE_NAME);
-
-    // Owner: BUILTIN\Administrators; Protected DACL (no inheritance, replaces all existing ACEs):
-    //   SYSTEM: Full Control (OI)(CI)
-    //   Administrators: Full Control (OI)(CI)
-    //   Users: Read & Execute only (OI)(CI)
-    PSECURITY_DESCRIPTOR sd = nullptr;
-    if (!ConvertStringSecurityDescriptorToSecurityDescriptorW(
-            L"O:BAD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;0x1200a9;;;BU)", SDDL_REVISION_1, &sd, nullptr)) {
-        DWORD err = GetLastError();
-        if (winErrOut) *winErrOut = err;
-        errOut = L"Could not set up the install folder.";
-        return false;
-    }
-
-    PSID ownerSid = nullptr;
-    BOOL ownerDefaulted = FALSE;
-    PACL dacl = nullptr;
-    BOOL daclPresent = FALSE, daclDefaulted = FALSE;
-    bool ok = GetSecurityDescriptorOwner(sd, &ownerSid, &ownerDefaulted) && ownerSid != nullptr &&
-              GetSecurityDescriptorDacl(sd, &daclPresent, &dacl, &daclDefaulted) && daclPresent && dacl != nullptr;
-    DWORD secErr = ok ? ERROR_SUCCESS : GetLastError();
-    if (ok) {
-        std::wstring pathStr = targetDir;
-        secErr = SetNamedSecurityInfoW(
-            pathStr.data(), SE_FILE_OBJECT,
-            OWNER_SECURITY_INFORMATION | DACL_SECURITY_INFORMATION | PROTECTED_DACL_SECURITY_INFORMATION,
-            ownerSid, nullptr, dacl, nullptr);
-        ok = (secErr == ERROR_SUCCESS);
-    }
-    LocalFree(sd);
-    if (!ok) {
+    DWORD secErr = 0;
+    if (!fs::applyProtectedInstallSecurity(targetDir, true, &secErr)) {
         if (winErrOut) *winErrOut = secErr;
         errOut = L"Could not set up the install folder.";
         return false;
     }
+    if (winErrOut) *winErrOut = 0;
     return true;
 }
 
@@ -438,7 +393,9 @@ bool performInstall(const std::wstring &targetDirStr, bool installService, bool 
 
     std::vector<std::wstring> installedRelPaths;
     bool copyOk = true;
+    bool hardenFailed = false;
     DWORD copyFailErr = 0;
+    DWORD hardenFailErr = 0;
     DWORD enumFailErr = 0;
     const bool enumOk = fs::forEachRecursive(sourceRoot, [&](const fs::DirEntry &entry) {
         if (entry.isReparsePoint()) {
@@ -448,7 +405,13 @@ bool performInstall(const std::wstring &targetDirStr, bool installService, bool 
         }
         auto dst = fs::join(targetDir, entry.relPath);
         if (entry.isDirectory()) {
-            fs::createDirectories(dst);
+            if (!fs::createDirectories(dst) || !fs::applyProtectedInstallSecurity(dst, true, &hardenFailErr)) {
+                hardenFailed = true;
+                if (hardenFailErr == 0) hardenFailErr = GetLastError();
+                errOut = L"Could not set up the install folder.";
+                copyOk = false;
+                return false;
+            }
             return true;
         }
         fs::createDirectories(fs::parentPath(dst));
@@ -465,13 +428,22 @@ bool performInstall(const std::wstring &targetDirStr, bool installService, bool 
             copyOk = false;
             return false;
         }
+        if (!fs::applyProtectedInstallSecurity(dst, false, &hardenFailErr)) {
+            hardenFailed = true;
+            errOut = L"Could not set up the install folder.";
+            copyOk = false;
+            return false;
+        }
         installedRelPaths.push_back(entry.relPath);
         return true;
     }, &enumFailErr);
     if (!copyOk || !enumOk) {
+        cleanupOwned();
+        if (hardenFailed) {
+            return failStage(tv::SetupStage::HardenPermissions, hardenFailErr);
+        }
         DWORD enumErr = copyFailErr ? copyFailErr : enumFailErr;
         if (errOut.empty()) errOut = L"Could not read the installer files.";
-        cleanupOwned();
         return failStage(tv::SetupStage::CopyFiles, enumErr);
     }
     cleanupOwned();
@@ -525,6 +497,11 @@ bool performInstall(const std::wstring &targetDirStr, bool installService, bool 
                 done += written;
             }
             CloseHandle(f);
+            DWORD manifestAclErr = 0;
+            if (!fs::applyProtectedInstallSecurity(manifestPath, false, &manifestAclErr)) {
+                errOut = L"Could not set up the install folder.";
+                return failStage(tv::SetupStage::HardenPermissions, manifestAclErr);
+            }
         }
     }
 
