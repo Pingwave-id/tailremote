@@ -274,6 +274,7 @@ export function installPanels({
   document.addEventListener('pointerdown', (e) => {
     if (!panel.open) return;
     if (panel.contains(e.target) || toolbar.contains(e.target)) return;
+    if (panel.querySelector('details[open]')) return;
     closePanel();
   });
   document.addEventListener('keydown', (e) => {
