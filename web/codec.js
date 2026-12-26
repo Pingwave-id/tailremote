@@ -365,13 +365,19 @@ export async function setViewerOffer(pc, display, fps, codec) {
 
 export function createJitterBufferController(pc, isActive) {
   let videoReceiver = null;
-  let targetMs = null;
+  let videoTargetMs;
+  let desiredVideoMs;
   let timer = null;
-  const apply = (ms) => {
-    if (!videoReceiver || targetMs === ms) return;
-    targetMs = ms;
-    if ('playoutDelayHint' in videoReceiver) videoReceiver.playoutDelayHint = ms === null ? null : ms / 1000;
-    if ('jitterBufferTarget' in videoReceiver) videoReceiver.jitterBufferTarget = ms;
+  const applyVideo = (ms) => {
+    desiredVideoMs = ms;
+    if (!videoReceiver || videoTargetMs === ms) return;
+    try {
+      if ('playoutDelayHint' in videoReceiver) videoReceiver.playoutDelayHint = ms === null ? null : ms / 1000;
+    } catch {}
+    try {
+      if ('jitterBufferTarget' in videoReceiver) videoReceiver.jitterBufferTarget = ms;
+    } catch {}
+    videoTargetMs = ms;
   };
   const stop = () => {
     if (timer) {
@@ -384,19 +390,21 @@ export function createJitterBufferController(pc, isActive) {
     try {
       const report = await pc.getStats();
       if (!isActive()) return;
-      let pair = null;
+      let selectedPairId = null;
+      let fallbackPair = null;
       for (const r of report.values()) {
-        if (r.type === 'candidate-pair' && (r.selected || (r.nominated && r.state === 'succeeded'))) {
-          pair = r;
-          break;
+        if (r.type === 'transport' && r.selectedCandidatePairId) {
+          selectedPairId = r.selectedCandidatePairId;
+        } else if (r.type === 'candidate-pair' && (r.selected || (r.nominated && r.state === 'succeeded'))) {
+          fallbackPair = r;
         }
       }
       const rttMs = Number.isFinite(pair?.currentRoundTripTime) ? pair.currentRoundTripTime * 1000 : null;
       if (rttMs !== null) {
-        if (rttMs >= 80) apply(50);
-        else if (rttMs >= 20) apply(30);
-        else if (rttMs < 3) apply(0);
-        else if (rttMs < 15) apply(null);
+        if (rttMs >= 80) applyVideo(50);
+        else if (rttMs >= 20) applyVideo(30);
+        else if (rttMs < 3) applyVideo(0);
+        else if (rttMs < 15) applyVideo(null);
       }
     } catch {}
   };
@@ -410,7 +418,11 @@ export function createJitterBufferController(pc, isActive) {
     }, delayMs);
   };
   return {
-    setReceiver(receiver) { videoReceiver = receiver || null; },
+    setReceiver(receiver) {
+      videoReceiver = receiver || null;
+      videoTargetMs = undefined;
+      if (videoReceiver && desiredVideoMs !== undefined) applyVideo(desiredVideoMs);
+    },
     start() { schedule(200, 0); },
     stop,
   };
