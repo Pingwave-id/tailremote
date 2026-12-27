@@ -358,6 +358,15 @@ export function initSession({
     const display = getDisplay();
     const prefs = getPrefs();
     if (!display || !prefs) return;
+    if (typeof window.RTCPeerConnection !== 'function') {
+      suppressAutoReconnect = true;
+      clearAutoReconnect(true);
+      showConnection(t('conn.noWebRTC'), true, {
+        context: 'WebRTC support',
+        error: 'RTCPeerConnection unavailable',
+      });
+      return;
+    }
     claimTab(display.id);
     if (hadPicture) {
       connectOverlayTimer = setTimeout(() => {
@@ -371,7 +380,6 @@ export function initSession({
       showConnection(t('conn.connectingTo', { name: host.name }));
     }
     try {
-      if (!window.RTCPeerConnection) throw new Error(t('conn.noWebRTC'));
       const pc = new RTCPeerConnection({ iceServers: [] });
       const channel = pc.createDataChannel('input');
       channel.binaryType = 'arraybuffer';

@@ -27,6 +27,7 @@ if __package__:
     from .e2e.smoke.cdp import CDPClient
     from .e2e.smoke.web_checks import run_desktop_hover_60hz_pacing_check, run_direct_touch_pan_and_drag_check, run_display_panel_scroll_check, run_folder_drop_error_check, run_touch_cursor_pulse_check
     from .e2e.smoke.web_ime_checks import run_ime_checks
+    from .e2e.smoke.web_session_checks import run_missing_webrtc_check
     from .e2e.smoke.web_trackpad_checks import run_trackpad_bottom_check
     from .e2e.smoke.web_harness import (
         MOCK_STATUS,
@@ -43,6 +44,7 @@ else:
     from e2e.smoke.cdp import CDPClient
     from e2e.smoke.web_checks import run_desktop_hover_60hz_pacing_check, run_direct_touch_pan_and_drag_check, run_display_panel_scroll_check, run_folder_drop_error_check, run_touch_cursor_pulse_check
     from e2e.smoke.web_ime_checks import run_ime_checks
+    from e2e.smoke.web_session_checks import run_missing_webrtc_check
     from e2e.smoke.web_trackpad_checks import run_trackpad_bottom_check
     from e2e.smoke.web_harness import (
         MOCK_STATUS,
@@ -826,6 +828,7 @@ def main() -> int:
             time.sleep(0.15)
 
             run_auth_checks(ws_url, f"http://127.0.0.1:{port}/", handler_cls)
+            run_missing_webrtc_check(ws_url, f"http://127.0.0.1:{port}/", offer_requests)
 
             with diag.lock:
                 errors = (
