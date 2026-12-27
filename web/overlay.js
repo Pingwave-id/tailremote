@@ -308,11 +308,7 @@ export function initOverlay({
         weakNetSession = null;
         return;
       }
-<<<<<<< HEAD
       if (session.id && session.pc.connectionState === 'connected') {
-=======
-      if (curSession.id && curSession.pc.connectionState === 'connected') {
->>>>>>> ccd3e86 (fix(web): stop polling stats for inactive and retiring sessions)
         const nowMs = Date.now();
         if (hudPathSession !== session || nowMs - hudPathFetchedAt >= 5000) {
           hudPathSession = session;
