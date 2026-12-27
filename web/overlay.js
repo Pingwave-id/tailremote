@@ -1,4 +1,4 @@
-import { api } from './api.js';
+import { api, readStorage, removeStorage, writeStorage } from './api.js';
 import { getLanguage, localizeError, onLanguageChange, t } from './i18n.js';
 import { formatNetworkPath } from './panels.js';
 
@@ -135,6 +135,7 @@ export function resolveSlowConnectActions({
 }
 
 export let hostUpdating = false;
+const UPDATED_VERSION_KEY = 'tailremote-updated-version';
 export let completedUpdateVersion = null;
 export let receiveHostUpdate;
 export let refreshHud;
@@ -182,8 +183,8 @@ export function initOverlay({
   let slowConnectPoll;
   let activeTouchCursorShape = 'default';
 
-  completedUpdateVersion = sessionStorage.getItem('tailremote-updated-version');
-  sessionStorage.removeItem('tailremote-updated-version');
+  completedUpdateVersion = readStorage('sessionStorage', UPDATED_VERSION_KEY);
+  removeStorage('sessionStorage', UPDATED_VERSION_KEY);
 
   receiveHostUpdate = (update) => {
     const panels = getPanels();
@@ -192,7 +193,7 @@ export function initOverlay({
       hostUpdating = false;
       ++updatePollGeneration;
       clearTimeout(updatePollTimer);
-      sessionStorage.removeItem('tailremote-updated-version');
+      removeStorage('sessionStorage', UPDATED_VERSION_KEY);
       completedUpdateVersion = null;
       const session = getCurrent();
       if (session?.pc.connectionState === 'connected') {
@@ -210,12 +211,24 @@ export function initOverlay({
     }
     if (update?.state !== 'installing' || hostUpdating) return;
     panels.closePanel();
-    sessionStorage.setItem('tailremote-updated-version', update.available || '');
+<<<<<<< HEAD
+    writeStorage('sessionStorage', UPDATED_VERSION_KEY, update.available || '');
     showConnection(t('update.reconnectingTitle', { version: update.available || '' }));
     hostUpdating = true;
     $('connectionSub').textContent = t('update.reconnectingSub');
     $('connectionSub').hidden = false;
     const expectedVersion = update.available;
+=======
+    writeStorage('sessionStorage', UPDATED_VERSION_KEY, update.available || '');
+    if (installing) {
+      showConnection(t('update.reconnectingTitle', { version: update.available || '' }));
+      hostUpdating = true;
+      $('connectionSub').textContent = t('update.reconnectingSub');
+      $('connectionSub').hidden = false;
+    }
+    initialVersion = update.current;
+    expectedVersion = update.available;
+>>>>>>> 78de7a6 (Guard web viewer localStorage and sessionStorage accesses)
     const pollGeneration = ++updatePollGeneration;
     const deadline = Date.now() + 45000;
     const poll = async () => {
