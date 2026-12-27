@@ -271,7 +271,6 @@ static void testConfigureServeBoundary() {
     }
 }
 
-<<<<<<< HEAD
 static void testPeerDisplayName() {
     CHECK(sanitizeTailscaleHostname("").empty());
     CHECK(sanitizeTailscaleHostname(" ").empty());
@@ -356,7 +355,6 @@ static void testPeerNetworkPathPrecedence() {
     emptyPeer.active = true;
     CHECK(emptyPeer.networkPathValue().empty());
     CHECK(emptyPeer.activeNetworkPath().empty());
->>>>>>> 3238627 (fix: classify Tailscale PeerRelay paths separately from DERP across hosts and web)
 }
 
 int main() {
