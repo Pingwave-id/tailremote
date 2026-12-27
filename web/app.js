@@ -514,7 +514,6 @@ function startViewer() {
     };
   }
 
-<<<<<<< HEAD
   initOverlay({
     getHost,
     getPrefs,
@@ -531,10 +530,6 @@ function startViewer() {
     load,
   });
   initSession({
-=======
-  session = initSession({
-    getOfferFps: () => viewerHzPending ? Math.max(prefs.fps, 120) : prefs.fps,
->>>>>>> 063342f (Serve cached peer discovery immediately and parallelize viewer refresh-rate probing)
     touchViewer,
     getHost,
     getDisplay,
