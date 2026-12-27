@@ -680,13 +680,40 @@ int tailrtc_bwe_on_twcc_feedback(tailrtc_bwe_t *bwe,
         bwe->last_ref_time_24 = (int32_t)ref_24;
     }
 
-    /* Decode receive deltas and feed delay/ack/loss estimators */
+    int silence_restarted = 0;
+    if (bwe->has_owd && now_us > bwe->last_owd_us &&
+        (now_us - bwe->last_owd_us) >= BWE_OWD_SILENCE_US) {
+        bwe->burst_delivery_bps = 0.0;
+        int sender_was_idle = (bwe->sender_idle_gap_us > bwe->last_owd_us) ||
+                              (bwe->last_send_us > 0 && now_us > bwe->last_send_us &&
+                               (now_us - bwe->last_send_us) >= BWE_OWD_SILENCE_US);
+        if (sender_was_idle) {
+            bwe_handle_silence_restart(bwe, now_us);
+            silence_restarted = 1;
+        } else {
+            trendline_reset_bursts(bwe);
+            bwe->ack_head = 0;
+            bwe->ack_count = 0;
+            bwe->acked_bps = 0.0;
+            bwe->fast_acked_bps = 0.0;
+            bwe->last_rate_update_us = now_us;
+            bwe->roam_pause_until_us = 0;
+            bwe->last_pkt_recv_us = 0;
+            bwe->last_pkt_send_us = 0;
+            if (bwe->last_delay_max_us > 0) {
+                bwe->last_delay_max_us = now_us;
+            }
+        }
+    }
+
     int64_t recv_time_us = bwe->ref_time_base_us;
     int64_t fb_last_owd_us = 0;
     int has_fb_owd = 0;
     int64_t fb_max_send_us = 0;
     int has_fb_max_send = 0;
     uint32_t acked_bytes = 0u;
+    uint32_t burst_bytes = 0;
+    int64_t burst_us = 0;
     uint32_t recv_cnt = 0u;
     uint32_t lost_cnt = 0u;
 
@@ -730,8 +757,35 @@ int tailrtc_bwe_on_twcc_feedback(tailrtc_bwe_t *bwe,
                 acked_bytes += sent->size_bytes;
                 recv_cnt++;
                 int64_t owd_us = pkt_recv_us - sent->send_time_us;
-                fb_last_owd_us = owd_us;
-                has_fb_owd = 1;
+                if (bwe->last_pkt_recv_us != 0 &&
+                    sent->send_time_us >= bwe->last_pkt_send_us) {
+                    int64_t send_gap = sent->send_time_us - bwe->last_pkt_send_us;
+                    int64_t recv_gap = pkt_recv_us - bwe->last_pkt_recv_us;
+                    if ((uint16_t)(seq - bwe->last_pkt_seq) == 1u && send_gap < 250 && recv_gap >= 0) {
+                        burst_bytes += sent->size_bytes;
+                        burst_us += recv_gap;
+                    }
+                    int consec = ((uint16_t)(seq - bwe->last_pkt_seq) <= 2u);
+                    if ((send_gap < 100000LL && recv_gap >= 95000LL &&
+                         (recv_gap - send_gap) >= 85000LL &&
+                         (consec || bwe->sent_bps >= 400000.0)) ||
+                        (consec && bwe->sent_bps >= 600000.0 && send_gap < 80000LL &&
+                         recv_gap >= 75000LL && (recv_gap - send_gap) >= 65000LL)) {
+                        bwe->roam_pause_until_us = now_us + 500000LL;
+                    }
+                }
+                if (bwe->last_pkt_recv_us == 0 || sent->send_time_us > bwe->last_pkt_send_us) {
+                    bwe->last_pkt_recv_us = pkt_recv_us;
+                    bwe->last_pkt_send_us = sent->send_time_us;
+                    bwe->last_pkt_seq = seq;
+                }
+                if (!bwe->has_fb_max_send || sent->send_time_us >= bwe->fb_max_send_us) {
+                    if (!has_fb_owd || owd_us < fb_min_owd_us) {
+                        fb_min_owd_us = owd_us;
+                    }
+                    fb_last_owd_us = owd_us;
+                    has_fb_owd = 1;
+                }
                 if (!has_fb_max_send || sent->send_time_us > fb_max_send_us) {
                     fb_max_send_us = sent->send_time_us;
                     has_fb_max_send = 1;
@@ -755,7 +809,10 @@ int tailrtc_bwe_on_twcc_feedback(tailrtc_bwe_t *bwe,
         }
     }
 
-    if (has_fb_owd) owd_update(bwe, now_us, fb_last_owd_us);
+    if (burst_bytes >= 16384u) {
+        bwe->burst_delivery_bps = burst_bytes * 8000000.0 / (double)(burst_us + 250);
+    }
+    if (has_fb_owd) owd_update(bwe, now_us, fb_min_owd_us, fb_last_owd_us, silence_restarted);
     if (has_fb_max_send) {
         bwe->fb_max_send_us = fb_max_send_us;
         bwe->has_fb_max_send = 1;
