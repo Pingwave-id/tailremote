@@ -533,7 +533,7 @@ export function initOverlay({
   };
 
   const authForm = $('authForm');
-  const authCells = [...authForm.querySelectorAll('.authCode input')];
+  const authCells = [...(authForm.querySelectorAll?.('.authCode input') ?? [])];
   let authPending = false;
   let authComposing = false;
   let legacyToken = '';
