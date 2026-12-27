@@ -1,4 +1,5 @@
 import { clearPendingWheel } from './input-sender.js';
+import { resolveSoftShortcut } from './input-soft-keyboard.js';
 
 const clamp = (n) => Math.max(0, Math.min(1, n));
 
@@ -749,9 +750,10 @@ export function installTouchInput({
   function flushText() {
     const value = softKeyboard.value.replace(/^\u200b/, '');
     if (value) {
-      if (latched.size && /^[a-z\d]$/i.test(value)) {
-        const code = /[a-z]/i.test(value) ? 'Key' + value.toUpperCase() : 'Digit' + value;
-        const mods = modifiers();
+      const mods = latched.size ? modifiers() : 0;
+      const shortcut = mods ? resolveSoftShortcut(value, mods) : null;
+      if (shortcut) {
+        const { code, shift } = shortcut;
         if (onBeforePaste && code === 'KeyV' && (((mods & 8) && !(mods & 1)) || (mods & 2)) && !(mods & 4)) {
           const consumed = consumeLatched ? consumeLatched() : [];
           const emit = emitKey || ((action, kcode, flags) => transmit({ type: 'key', action, code: kcode, modifiers: flags, repeat: false }));
@@ -770,7 +772,7 @@ export function installTouchInput({
           if (onRemoteClipboardAction && (code === 'KeyC' || code === 'KeyX') && (((mods & 8) && !(mods & 1)) || (mods & 2)) && !(mods & 4)) {
             enqueue(() => onRemoteClipboardAction());
           }
-          keyTap(code);
+          keyTap(code, shift);
         }
       } else {
         let chunk = '';
