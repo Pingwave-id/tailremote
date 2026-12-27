@@ -157,7 +157,7 @@ add_library(host STATIC
   host/VirtualDisplay.cpp
   host/VirtualDisplayPackage.cpp
 )
-target_link_libraries(host PUBLIC rtc winhttp wtsapi32 wintrust version setupapi cfgmgr32 newdev windowscodecs powrprof)
+target_link_libraries(host PUBLIC rtc winhttp wtsapi32 userenv wintrust version setupapi cfgmgr32 newdev windowscodecs powrprof)
 
 add_executable(TailRemote WIN32
   host/Main.cpp
@@ -182,7 +182,7 @@ add_executable(TailRemote WIN32
 )
 tv_add_version_rc(TailRemote "TailRemote" "TailRemote" "TailRemote.exe")
 target_include_directories(TailRemote PRIVATE host panel installer ../shared)
-target_link_libraries(TailRemote PRIVATE host comctl32 d2d1 dwrite uiautomationcore userenv)
+target_link_libraries(TailRemote PRIVATE host comctl32 d2d1 dwrite uiautomationcore)
 
 add_executable(tailremote-cli host/cli/CliMain.c)
 tv_add_version_rc(tailremote-cli "TailRemote CLI" "tailremote" "tailremote.com")

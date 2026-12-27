@@ -1,5 +1,6 @@
 #include "Firewall.h"
 #include "ProtectedFs.h"
+#include "UserSessionLaunch.h"
 #include "VirtualDisplay.h"
 #include "updater/Updater.h"
 #include "../installer/InstallerInternal.h"
@@ -222,6 +223,224 @@ int testServiceDirectoryTrust() {
     }
 
     CHECK(fs::removeAll(scratch));
+    return 0;
+}
+
+struct MockUserSessionLaunchOps {
+    bool validTarget = true;
+    LaunchCallerIdentity caller = LaunchCallerIdentity::System;
+    DWORD consoleSession = 1;
+    DWORD selfSession = 0;
+    bool queryConsoleOk = true;
+    bool querySelfOk = false;
+    bool dupOk = true;
+    bool interactiveToken = true;
+    bool createEnvOk = true;
+    bool createProcessOk = true;
+    bool shellExecuteOk = true;
+
+    int shellExecuteCalls = 0;
+    int createProcessCalls = 0;
+    int closeHandleCalls = 0;
+    int destroyEnvCalls = 0;
+    int openHandles = 0;
+    int openEnvBlocks = 0;
+    std::vector<std::wstring> enabledPrivileges;
+    std::vector<DWORD> queriedSessions;
+    std::wstring lastShellParams;
+    std::wstring lastCmdLine;
+    std::wstring lastDesktop;
+    HANDLE lastLaunchToken = nullptr;
+
+    bool isValidLaunchTarget(const std::wstring&) const { return validTarget; }
+    LaunchCallerIdentity callerIdentity() const { return caller; }
+    void enablePrivilege(const wchar_t* privName) {
+        if (privName) enabledPrivileges.emplace_back(privName);
+    }
+    DWORD activeConsoleSessionId() const { return consoleSession; }
+    DWORD currentProcessSessionId() const { return selfSession; }
+    bool queryUserToken(DWORD sessionId, HANDLE* outTok) {
+        queriedSessions.push_back(sessionId);
+        const bool ok = (sessionId == consoleSession) ? queryConsoleOk : querySelfOk;
+        if (!ok) return false;
+        *outTok = reinterpret_cast<HANDLE>(static_cast<uintptr_t>(0x1001));
+        ++openHandles;
+        return true;
+    }
+    bool duplicatePrimaryToken(HANDLE, HANDLE* primaryTok) {
+        if (!dupOk) return false;
+        *primaryTok = reinterpret_cast<HANDLE>(static_cast<uintptr_t>(0x2002));
+        ++openHandles;
+        return true;
+    }
+    bool isInteractiveUserToken(HANDLE) const { return interactiveToken; }
+    bool createEnvironmentBlock(void** envBlock, HANDLE) {
+        if (!createEnvOk) return false;
+        *envBlock = reinterpret_cast<void*>(static_cast<uintptr_t>(0x3003));
+        ++openEnvBlocks;
+        return true;
+    }
+    void destroyEnvironmentBlock(void* envBlock) {
+        if (envBlock) {
+            ++destroyEnvCalls;
+            --openEnvBlocks;
+        }
+    }
+    void closeHandle(HANDLE h) {
+        if (h) {
+            ++closeHandleCalls;
+            --openHandles;
+        }
+    }
+    bool shellExecute(const std::wstring&, const wchar_t* params, const std::wstring&) {
+        ++shellExecuteCalls;
+        lastShellParams = params ? params : L"";
+        return shellExecuteOk;
+    }
+    bool createProcessAsUser(HANDLE primaryTok, const std::wstring&, std::wstring& cmd,
+                             void* envBlock, const std::wstring&, const wchar_t* desktopName) {
+        ++createProcessCalls;
+        lastLaunchToken = primaryTok;
+        lastCmdLine = cmd;
+        lastDesktop = desktopName ? desktopName : L"";
+        return envBlock != nullptr && createProcessOk;
+    }
+};
+
+int testUserSessionLaunch() {
+    const std::wstring app = L"C:\\Program Files\\TailRemote\\TailRemote.exe";
+    const std::wstring dir = L"C:\\Program Files\\TailRemote";
+
+    CHECK(quoteWin32Arg(L"C:\\Program Files\\TailRemote.exe") == L"\"C:\\Program Files\\TailRemote.exe\"");
+    CHECK(quoteWin32Arg(L"C:\\a\"b\\") == L"\"C:\\a\\\"b\\\\\"");
+    CHECK(buildAppLaunchCommandLine(app, true) == L"\"C:\\Program Files\\TailRemote\\TailRemote.exe\"");
+    CHECK(buildAppLaunchCommandLine(app, false) == L"\"C:\\Program Files\\TailRemote\\TailRemote.exe\" --tray");
+
+    // Non-SYSTEM path uses ShellExecute directly and never touches WTS/token APIs
+    {
+        MockUserSessionLaunchOps ops;
+        ops.caller = LaunchCallerIdentity::InteractiveUser;
+        CHECK(launchInteractiveAppFlow(ops, app, dir, true));
+        CHECK(ops.shellExecuteCalls == 1);
+        CHECK(ops.lastShellParams.empty());
+        CHECK(ops.createProcessCalls == 0);
+        CHECK(ops.queriedSessions.empty());
+
+        CHECK(launchInteractiveAppFlow(ops, app, dir, false));
+        CHECK(ops.shellExecuteCalls == 2);
+        CHECK(ops.lastShellParams == L"--tray");
+    }
+
+    // Unknown caller identity fails closed (never falls back to ShellExecute or CreateProcessAsUser)
+    {
+        MockUserSessionLaunchOps ops;
+        ops.caller = LaunchCallerIdentity::Unknown;
+        CHECK(!launchInteractiveAppFlow(ops, app, dir, true));
+        CHECK(ops.shellExecuteCalls == 0);
+        CHECK(ops.createProcessCalls == 0);
+        CHECK(ops.queriedSessions.empty());
+    }
+
+    // SYSTEM + active console session launches as duplicated interactive user token with user env
+    {
+        MockUserSessionLaunchOps ops;
+        CHECK(launchInteractiveAppFlow(ops, app, dir, true));
+        CHECK(ops.shellExecuteCalls == 0);
+        CHECK(ops.createProcessCalls == 1);
+        CHECK(ops.lastLaunchToken == reinterpret_cast<HANDLE>(static_cast<uintptr_t>(0x2002)));
+        CHECK(ops.lastCmdLine == L"\"C:\\Program Files\\TailRemote\\TailRemote.exe\"");
+        CHECK(ops.lastDesktop == L"winsta0\\default");
+        CHECK(ops.openHandles == 0);
+        CHECK(ops.openEnvBlocks == 0);
+        CHECK(ops.closeHandleCalls == 2);
+        CHECK(ops.destroyEnvCalls == 1);
+        CHECK(ops.enabledPrivileges.size() == 3);
+    }
+
+    // SYSTEM + openPanel=false passes --tray
+    {
+        MockUserSessionLaunchOps ops;
+        CHECK(launchInteractiveAppFlow(ops, app, dir, false));
+        CHECK(ops.shellExecuteCalls == 0);
+        CHECK(ops.createProcessCalls == 1);
+        CHECK(ops.lastCmdLine == L"\"C:\\Program Files\\TailRemote\\TailRemote.exe\" --tray");
+        CHECK(ops.openHandles == 0);
+        CHECK(ops.openEnvBlocks == 0);
+    }
+
+    // SYSTEM + active RDP selfSession fallback when console session has no user
+    {
+        MockUserSessionLaunchOps ops;
+        ops.consoleSession = 0xFFFFFFFF;
+        ops.selfSession = 2;
+        ops.querySelfOk = true;
+        CHECK(launchInteractiveAppFlow(ops, app, dir, true));
+        CHECK(ops.queriedSessions.size() == 1 && ops.queriedSessions[0] == 2);
+        CHECK(ops.createProcessCalls == 1);
+        CHECK(ops.shellExecuteCalls == 0);
+        CHECK(ops.openHandles == 0);
+    }
+
+    // SYSTEM + no active user session fails closed (never falls back to ShellExecute)
+    {
+        MockUserSessionLaunchOps ops;
+        ops.queryConsoleOk = false;
+        ops.querySelfOk = false;
+        CHECK(!launchInteractiveAppFlow(ops, app, dir, true));
+        CHECK(ops.shellExecuteCalls == 0);
+        CHECK(ops.createProcessCalls == 0);
+        CHECK(ops.openHandles == 0);
+        CHECK(ops.openEnvBlocks == 0);
+    }
+
+    // SYSTEM + DuplicateTokenEx failure closes raw token and fails closed
+    {
+        MockUserSessionLaunchOps ops;
+        ops.dupOk = false;
+        CHECK(!launchInteractiveAppFlow(ops, app, dir, true));
+        CHECK(ops.shellExecuteCalls == 0);
+        CHECK(ops.createProcessCalls == 0);
+        CHECK(ops.openHandles == 0);
+        CHECK(ops.closeHandleCalls == 1);
+    }
+
+    // SYSTEM + non-interactive/SYSTEM token fails closed
+    {
+        MockUserSessionLaunchOps ops;
+        ops.interactiveToken = false;
+        CHECK(!launchInteractiveAppFlow(ops, app, dir, true));
+        CHECK(ops.shellExecuteCalls == 0);
+        CHECK(ops.createProcessCalls == 0);
+        CHECK(ops.openHandles == 0);
+    }
+
+    // SYSTEM + CreateEnvironmentBlock failure fails closed (never inherits SYSTEM env or ShellExecute)
+    {
+        MockUserSessionLaunchOps ops;
+        ops.createEnvOk = false;
+        CHECK(!launchInteractiveAppFlow(ops, app, dir, true));
+        CHECK(ops.shellExecuteCalls == 0);
+        CHECK(ops.createProcessCalls == 0);
+        CHECK(ops.openHandles == 0);
+        CHECK(ops.openEnvBlocks == 0);
+    }
+
+    // Invalid launch target (e.g. reparse point) is rejected before any launch
+    {
+        MockUserSessionLaunchOps ops;
+        ops.validTarget = false;
+        CHECK(!launchInteractiveAppFlow(ops, app, dir, true));
+        CHECK(ops.shellExecuteCalls == 0);
+        CHECK(ops.createProcessCalls == 0);
+    }
+
+    // Live smoke check on current process token
+    if (detectLaunchCallerIdentity() == LaunchCallerIdentity::InteractiveUser) {
+        HANDLE curTok = nullptr;
+        CHECK(OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &curTok) != FALSE);
+        CHECK(isInteractiveUserToken(curTok));
+        CloseHandle(curTok);
+    }
     return 0;
 }
 
@@ -461,6 +680,9 @@ int main() {
 
     // 6. Service install path & executable trust
     if (int rc = testServiceDirectoryTrust(); rc != 0) return rc;
+
+    // 7. Interactive user session launch boundaries
+    if (int rc = testUserSessionLaunch(); rc != 0) return rc;
 
     std::printf("PASS: test_privileged_boundaries\n");
     return 0;
