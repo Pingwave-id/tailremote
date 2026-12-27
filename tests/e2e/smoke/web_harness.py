@@ -214,6 +214,7 @@ class SmokeHTTPHandler(http.server.SimpleHTTPRequestHandler):
     status_state: dict[str, Any] = MOCK_STATUS
     mode_requests: list[tuple[str, dict[str, Any]]] = []
     offer_requests: list[dict[str, Any]] = []
+    stream_requests: list[tuple[str, dict[str, Any]]] = []
     win_modes: list[dict[str, int]] = []
     race_hooks: dict[str, Any] = {}
     settings_posts: list[dict[str, Any]] = []
@@ -292,6 +293,10 @@ class SmokeHTTPHandler(http.server.SimpleHTTPRequestHandler):
         if path == "/api/offer":
             self.offer_requests.append(body)
             self._send_json({"sessionID": "smoke-1", "sdp": ""})
+            return
+        if path.startswith("/api/sessions/") and path.endswith("/stream"):
+            self.stream_requests.append((path, body))
+            self._send_json({"ok": True, "maxSizeApplied": True})
             return
         if path == "/api/settings":
             self.settings_posts.append(body)

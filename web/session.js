@@ -695,7 +695,7 @@ export function initSession({
       const requestFps = prefs.fps;
       const offerFps = getOfferFps ? getOfferFps() : prefs.fps;
       const autoHEVC = effectiveCodec === 'auto' &&
-        await supportsEfficientHEVC(host.codecs, localCodecs, streamGeometry, offerFps);
+        await supportsEfficientHEVC(host.codecs, localCodecs, streamGeometry, requestFps);
       const preferred = codecName(effectiveCodec === 'auto' ? (autoHEVC ? 'H265' : 'H264') : effectiveCodec);
       if (localCodecs.length && transceiver.setCodecPreferences) {
         const priority = (c) => {
@@ -709,7 +709,7 @@ export function initSession({
         transceiver.setCodecPreferences([...localCodecs].sort((a, b) => priority(a) - priority(b)));
       }
       if (prefs.audio) pc.addTransceiver('audio', { direction: 'recvonly' });
-      const offerMeta = await setViewerOffer(pc, streamGeometry, offerFps, effectiveCodec);
+      const offerMeta = await setViewerOffer(pc, streamGeometry, offerFps, effectiveCodec, requestFps);
       // The browser connects to the private UDP candidate in the host answer.
       if (generation !== version) return;
       const request = {

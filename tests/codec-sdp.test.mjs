@@ -366,3 +366,28 @@ test('supportsEfficientHEVC stays false on iOS when powerEfficient is false whil
     assert.equal(await probeHEVCLevel(display, 60, false, 1), 150);
   }, { userAgent: IPHONE_UA, maxTouchPoints: 5 });
 });
+
+test('setViewerOffer upgrades H264/HEVC for Maxxing fps and preserves higher fallbackFps level on partial-probe decoders', async () => {
+  await withMockMediaCapabilities(async () => (
+    { supported: true, smooth: true, powerEfficient: true }
+  ), async () => {
+    const pc = makePc(SAMPLE_SDP);
+    await setViewerOffer(pc, { pixelWidth: 1920, pixelHeight: 1080 }, 60, 'H264', 30);
+    assert.match(pc.calls.at(-1), /profile-level-id=42e02a\r\n/);
+  });
+
+  await withMockMediaCapabilities(async (cfg) => {
+    const { width, height, framerate } = cfg.video;
+    const smooth = (width * height <= 1280 * 720 && framerate <= 60) || (width * height <= 1920 * 1080 && framerate <= 30);
+    return { supported: true, smooth, powerEfficient: smooth };
+  }, async () => {
+    const pcH264 = makePc(SAMPLE_SDP);
+    await setViewerOffer(pcH264, { pixelWidth: 1920, pixelHeight: 1080 }, 60, 'H264', 30);
+    assert.match(pcH264.calls.at(-1), /profile-level-id=42e028\r\n/);
+
+    const pcHevc = makePc(SAFARI_HEVC_SDP);
+    const meta = await setViewerOffer(pcHevc, { pixelWidth: 1920, pixelHeight: 1080 }, 60, 'auto', 30);
+    assert.equal(meta.hevcLevel, 120);
+    assert.match(pcHevc.calls.at(-1), /a=fmtp:35 level-id=120;tx-mode=SRST\r\n/);
+  });
+});
