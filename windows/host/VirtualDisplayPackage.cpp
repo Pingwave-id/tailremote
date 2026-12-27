@@ -284,7 +284,7 @@ InstallResult downloadAndInstallDriverSilent(int initialWidth, int initialHeight
         createDisplay ? L"1" : L"0",
         std::to_wstring(policy::virtualPixelSide(initialWidth, false, 640)),
         std::to_wstring(policy::virtualPixelSide(initialHeight, false, 480))
-    }, &res.detail);
+    });
     fs::removeAll(prep.workDir);
     if (code != 0) {
         res.error = (code == 6)

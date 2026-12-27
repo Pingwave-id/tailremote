@@ -2,6 +2,7 @@
 #include "Firewall.h"
 #include "I18n.h"
 #include "SetupError.h"
+#include "ProtectedFs.h"
 #include "SmallContainers.h"
 #include "WinFs.h"
 #include <windows.h>

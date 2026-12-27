@@ -11,6 +11,7 @@
 struct IMFTransform;
 struct IMFSample;
 struct IMFMediaBuffer;
+struct IMFMediaType;
 struct IMFMediaEventGenerator;
 struct IMFDXGIDeviceManager;
 struct ICodecAPI;
@@ -53,6 +54,7 @@ private:
     void applyBitrate(int bitrate);
 
     ComPtr<IMFTransform> mft_;
+    ComPtr<IMFMediaType> configuredOutType_;
     ComPtr<IMFMediaEventGenerator> events_;
     ComPtr<IMFDXGIDeviceManager> dxgiManager_;
     ComPtr<ICodecAPI> codecApi_;

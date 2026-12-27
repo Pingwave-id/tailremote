@@ -316,6 +316,7 @@ bool Encoder::open(ID3D11Device* device, const std::string& backend, int w, int 
         hr = mft_->SetOutputType(outStreamId_, outType.Get(), 0);
     }
     if (FAILED(hr)) return requireHr(hr, ("SetOutputType [" + friendlyName_ + "]").c_str(), err);
+    configuredOutType_ = outType;
 
     ComPtr<IMFMediaType> inType;
     if (!requireHr(MFCreateMediaType(&inType), "Create input media type", err) ||
@@ -453,8 +454,7 @@ bool Encoder::drainOutput(const Packet& callback, std::string* err) {
     if (outBuf.pEvents) outBuf.pEvents->Release();
     if (hr == MF_E_TRANSFORM_NEED_MORE_INPUT) return true;
     if (hr == MF_E_TRANSFORM_STREAM_CHANGE) {
-        ComPtr<IMFMediaType> configured;
-        mft_->GetOutputType(outStreamId_, 0, &configured);
+        ComPtr<IMFMediaType> configured = configuredOutType_;
         HRESULT lastHr = MF_E_NO_MORE_TYPES;
         bool reconfigured = false;
         for (DWORD typeIdx = 0; ; ++typeIdx) {

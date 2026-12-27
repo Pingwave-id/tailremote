@@ -361,7 +361,7 @@ int main() {
     testCurrentAndStaleOwnMappings();
     testConflictsAndPublicFunnel();
     testConfigureServeBoundary();
-<    testPeerDisplayName();
+    testPeerDisplayName();
     testPeerNetworkPathPrecedence();
     std::printf("test_tailnet_serve: %d checks passed\n", g_checks);
     return 0;
