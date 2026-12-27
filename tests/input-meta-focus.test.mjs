@@ -564,7 +564,7 @@ test('Windows host forwards HangulMode as Lang1 across Lang1, AltRight, degraded
   ]);
 });
 
-test('ordinary AltRight/AltGr on Windows and HangulMode on non-Windows hosts remain unchanged', () => {
+test('ordinary AltRight/AltGr on Windows unchanged and HangulMode maps to Lang1', () => {
   const winNav = { platform: 'Win32', userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)' };
   const win = createHarness({
     nav: winNav,
@@ -592,8 +592,8 @@ test('ordinary AltRight/AltGr on Windows and HangulMode on non-Windows hosts rem
   mac.dispatchStageKey('keyup', { code: 'Lang1', key: 'HangulMode' });
 
   assert.deepEqual(keyFrames(mac.sent), [
-    { action: 'down', code: 'AltRight', modifiers: 4, repeat: false },
-    { action: 'up', code: 'AltRight', modifiers: 0, repeat: false },
+    { action: 'down', code: 'Lang1', modifiers: 0, repeat: false },
+    { action: 'up', code: 'Lang1', modifiers: 0, repeat: false },
     { action: 'down', code: 'Lang1', modifiers: 0, repeat: false },
     { action: 'up', code: 'Lang1', modifiers: 0, repeat: false },
   ]);
