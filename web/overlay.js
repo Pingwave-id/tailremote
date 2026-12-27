@@ -538,6 +538,28 @@ export function initOverlay({
   let authComposing = false;
   let legacyToken = '';
   const authReady = () => authForm.classList.toggle('pending', authPending);
+  const connectionEl = $('connection');
+  const syncAuthViewport = () => {
+    const vv = window.visualViewport;
+    const cardEl = connectionEl?.querySelector?.('.connectionCard');
+    if (!vv || !cardEl || connectionEl.hidden || authForm.hidden) {
+      connectionEl?.style.removeProperty('--auth-lift');
+      return;
+    }
+    const card = cardEl.getBoundingClientRect();
+    const currentLift = parseFloat(connectionEl.style.getPropertyValue('--auth-lift')) || 0;
+    const top = vv.offsetTop + Math.max(8, (vv.height - card.height) / 2);
+    const lift = top - card.top + currentLift;
+    connectionEl.style.setProperty('--auth-lift', lift + 'px');
+  };
+  window.addEventListener('resize', syncAuthViewport);
+  window.visualViewport?.addEventListener('resize', syncAuthViewport);
+  window.visualViewport?.addEventListener('scroll', syncAuthViewport);
+  if (typeof MutationObserver === 'function' && connectionEl) {
+    new MutationObserver(syncAuthViewport).observe(connectionEl, {
+      attributes: true, attributeFilter: ['hidden'], subtree: true,
+    });
+  }
   const canSubmitAuth = () => !authPending && (Boolean(legacyToken) || authCells.every(cell => cell.value));
   const editAuth = () => {
     legacyToken = '';
