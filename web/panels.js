@@ -62,17 +62,6 @@ function segmentedField(parent, label, choices, selected, onChange) {
   return row;
 }
 
-function selectField(parent, label, choices, selected, onChange) {
-  const row = el('label', null, 'field');
-  const select = el('select');
-  for (const [value, title] of choices) select.add(new Option(title, value));
-  select.value = selected;
-  select.onchange = () => onChange(select.value);
-  row.append(el('span', label), select);
-  parent.append(row);
-  return row;
-}
-
 export function installPanels({
   panel,
   toolbar,
@@ -87,7 +76,6 @@ export function installPanels({
   getCurrent,
   save,
   streamMode,
-  codecName,
   selectDisplay,
   beginSelection,
   getSelectionGeneration,
@@ -100,7 +88,6 @@ export function installPanels({
   clearHideTimer,
   onHostUpdate,
   isHostUpdating,
-  onCodecChange,
   showToast,
   restoreStageFocus,
 }) {
@@ -533,7 +520,6 @@ export function installPanels({
     const prefs = getPrefs();
     if (prefs[key] === value) return;
     prefs[key] = value;
-    if (key === 'codec') onCodecChange?.();
     save();
     refreshBadges();
     connect();
@@ -636,18 +622,6 @@ export function installPanels({
     const details = el('details');
     const summary = el('summary', t('panel.advanced'));
     details.append(summary);
-    const browserCodecs = window.RTCRtpReceiver?.getCapabilities?.('video')?.codecs;
-    const supported = (getHost().codecs || []).filter(
-      (c) => !browserCodecs || browserCodecs.some((b) => codecName(b.mimeType) === codecName(c)),
-    );
-    const codecRow = selectField(
-      details,
-      t('panel.codec'),
-      [['auto', t('panel.automatic')], ...supported.map((c) => [c, c])],
-      prefs.codec,
-      (v) => preference('codec', v),
-    );
-    const codecSelect = codecRow.querySelector('select');
     const readings = el('dl', null, 'readings');
     function reading(label) {
       const value = el('dd', 'Waiting for media…');
@@ -740,8 +714,6 @@ export function installPanels({
       );
       if (!inbound) return;
       const codec = report.get(inbound.codecId)?.mimeType?.split('/')[1];
-      if (codec && getPrefs()?.codec === 'auto')
-        codecSelect.options[0].text = t('panel.automaticCodec', { codec });
       if (!details.open) return;
       const pair = report.get(report.get(inbound.transportId)?.selectedCandidatePairId);
       const dt = previousReceiver ? (inbound.timestamp - previousReceiver.timestamp) / 1000 : 0;

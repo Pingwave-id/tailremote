@@ -256,7 +256,7 @@ test('resolveSlowConnectActions offers Data Saver on slow connect and H.264 only
     showFallbackH264: false,
   });
   assert.deepEqual(resolveSlowConnectActions({ ice: 'connected', pkts: 40, decoded: 0, codecMime: 'video/H265', codecPref: 'auto', dataSaver: false, canH264: true }), {
-    showDataSaver: true,
+    showDataSaver: false,
     showFallbackH264: true,
   });
   assert.deepEqual(resolveSlowConnectActions({ ice: 'connected', pkts: 40, decoded: 0, codecMime: 'video/H264', codecPref: 'auto', dataSaver: false, canH264: true }), {

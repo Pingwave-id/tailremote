@@ -23,7 +23,6 @@ import {
 import {
   claimTab,
   clearConnectOverlay,
-  codecName,
   connect,
   current,
   initSession,
@@ -70,7 +69,6 @@ function measureViewerHz() {
 }
 
 const DEFAULTS = {
-  codec: 'auto',
   dataSaver: false,
   audio: true,
   touch: 'mouse',
@@ -82,6 +80,8 @@ startViewer();
 
 function startViewer() {
   initLanguage();
+  const codecQuery = new URLSearchParams(location.search).get('codec')?.toLowerCase();
+  const debugCodec = codecQuery === 'h264' ? 'H264' : codecQuery === 'h265' ? 'H265' : 'auto';
   document.body.classList.add('view-mode');
   const video = $('screen');
   const touchViewer =
@@ -153,7 +153,7 @@ function startViewer() {
   const prefKey = () => 'tailremote.display.' + display.id;
   function save() {
     if (!display || !prefs) return;
-    writeStorage('localStorage', prefKey(), JSON.stringify(prefs));
+    writeStorage('localStorage', prefKey(), JSON.stringify(Object.fromEntries(Object.entries(prefs).filter(([key]) => key !== 'codec'))));
   }
   const setLabel = (id, text) => {
     const el = $(id);
@@ -410,12 +410,13 @@ function startViewer() {
     } else {
       prefs.dataSaver = Boolean(prefs.dataSaver);
     }
+    prefs.codec = debugCodec;
     prefs.fps = streamMode(prefs).fps;
     const hostCodecs = Array.isArray(host.codecs) ? host.codecs : [];
     if (prefs.codec !== 'auto' && !hostCodecs.includes(prefs.codec)) prefs.codec = 'auto';
     save();
     writeStorage('localStorage', 'tailremote.lastDisplay', display.id);
-    const path = '/display/' + encodeURIComponent(display.id);
+    const path = '/display/' + encodeURIComponent(display.id) + location.search;
     if (push) history.pushState(null, '', path);
     else if (location.pathname !== path) history.replaceState(null, '', path);
     const betaSuffix = host.update?.beta ? ' (beta)' : '';
@@ -643,7 +644,6 @@ function startViewer() {
     getCurrent,
     save,
     streamMode,
-    codecName,
     selectDisplay,
     beginSelection,
     getSelectionGeneration,
@@ -656,7 +656,6 @@ function startViewer() {
     clearHideTimer: () => clearTimeout(hideTimer),
     onHostUpdate: receiveHostUpdate,
     isHostUpdating: () => hostUpdating,
-    onCodecChange: resetHevcAutoFallback,
     showToast: (msg, ms) => transfer.showToast(msg, ms),
     restoreStageFocus,
   });
