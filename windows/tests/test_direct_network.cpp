@@ -1,3 +1,4 @@
+#include "cli/CliInternal.h"
 #include "DirectNetwork.h"
 #include "mdns/DirectMdns.h"
 #include <winsock2.h>
@@ -152,6 +153,34 @@ int main() {
         CHECK(explicitTrueWithTS.enabled);
         CHECK(explicitTrueWithTS.port == 8444);
         CHECK(explicitTrueWithTS.token == "B4M7N9");
+    }
+
+    // CLI status action selection for Direct Network bind errors
+    {
+        auto actionsFor = [](const char* json) {
+            auto doc = JsonDoc::parse(json);
+            return cli::collectStatusActions(doc);
+        };
+        auto a1 = actionsFor(R"({"url":"","networkError":"Tailscale is not connected","displays":[{"id":"d1"}],"direct":{"enabled":false,"port":7444,"error":"Could not bind Direct Network port 7444"}})");
+        CHECK(a1.size() == 1 && a1[0] == "Could not bind Direct Network port 7444");
+
+        auto a2 = actionsFor(R"({"url":"https://pc.ts.net:7443","networkError":"","displays":[{"id":"d1"}],"direct":{"enabled":false,"port":7444,"error":"Could not bind Direct Network port 7444"}})");
+        CHECK(a2.empty());
+
+        auto a3 = actionsFor(R"({"url":"","networkError":"Tailscale is not connected","displays":[{"id":"d1"}],"direct":{"enabled":false,"port":7444}})");
+        CHECK(a3.size() == 1 && a3[0] == "Tailscale is not connected");
+
+        auto a4 = actionsFor(R"({"url":"","networkError":"","displays":[{"id":"d1"}],"direct":{"enabled":false}})");
+        CHECK(a4.size() == 1 && a4[0] == "Connect Tailscale and enable HTTPS on your tailnet.");
+
+        auto a5 = actionsFor(R"({"url":"","networkError":"Tailscale is not installed","displays":[{"id":"d1"}],"direct":{"enabled":true,"port":8444}})");
+        CHECK(a5.empty());
+
+        auto a6 = actionsFor(R"({"url":"","networkError":"Tailscale is not connected","displays":[{"id":"d1"}],"direct":{"enabled":true,"port":7444,"error":"Could not bind Direct Network port 7444"}})");
+        CHECK(a6.size() == 1 && a6[0] == "Could not bind Direct Network port 7444");
+
+        auto a7 = actionsFor(R"({"url":"","networkError":"Tailscale is not connected","displays":[],"direct":{"enabled":false,"port":7444,"error":"Could not bind Direct Network port 7444"}})");
+        CHECK(a7.size() == 2 && a7[0] == "Could not bind Direct Network port 7444");
     }
 
     std::puts("test_direct_network: ALL PASSED");

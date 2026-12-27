@@ -305,6 +305,31 @@ class HTTPContract(unittest.TestCase):
         self.direct(enabled=False)
         with self.assertRaises(OSError): socket.create_connection(('127.0.0.1',q),timeout=1)
         self.assertEqual(self.request()[0],200)
+    def test_direct_first_enable_bind_failure_status(self):
+        with socket.socket() as held:
+            held.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+            held.bind(('0.0.0.0',0)); held.listen(); occupied=held.getsockname()[1]
+            r=self.post('/api/direct',json.dumps({'enabled':True,'port':occupied}).encode())
+            self.assertEqual(r[0],500)
+            expected=f'Could not bind Direct Network port {occupied}'
+            self.assertEqual(json.loads(r[2]).get('error'),expected)
+            st=self.request('/api/status')
+            self.assertEqual(st[0],200)
+            direct=json.loads(st[2])['direct']
+            self.assertFalse(direct['enabled'])
+            self.assertEqual(direct.get('error'),expected)
+            self.direct(enabled=False)
+            direct=json.loads(self.request('/api/status')[2])['direct']
+            self.assertNotIn('error',direct)
+            r=self.post('/api/direct',json.dumps({'enabled':True,'port':occupied}).encode())
+            self.assertEqual(r[0],500)
+            free_port=unused_port()
+            self.direct(free_port)
+            direct=json.loads(self.request('/api/status')[2])['direct']
+            self.assertTrue(direct['enabled'])
+            self.assertEqual(direct['port'],free_port)
+            self.assertNotIn('error',direct)
+        self.direct(enabled=False)
     def test_api_body_limits(self):
         # /api/settings is forbidden in test mode after body parsing; no settings are written.
         for path,limit,accepted in [('/api/settings',512*1024,403),('/api/clipboard',4*1024*1024,400)]:
