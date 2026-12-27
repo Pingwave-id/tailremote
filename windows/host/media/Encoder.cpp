@@ -366,6 +366,76 @@ void Encoder::setBitrate(int bitrate) {
     applyBitrate(bitrate);
 }
 
+namespace {
+
+bool outputCandidateCompatible(IMFMediaType* cand, IMFMediaType* configured) {
+    if (!configured) return true;
+    GUID candGuid = GUID_NULL;
+    GUID cfgGuid = GUID_NULL;
+    if (SUCCEEDED(cand->GetGUID(MF_MT_MAJOR_TYPE, &candGuid)) && candGuid != MFMediaType_Video) return false;
+    if (SUCCEEDED(configured->GetGUID(MF_MT_SUBTYPE, &cfgGuid)) &&
+        SUCCEEDED(cand->GetGUID(MF_MT_SUBTYPE, &candGuid)) && candGuid != cfgGuid) {
+        return false;
+    }
+    UINT32 candW = 0, candH = 0, cfgW = 0, cfgH = 0;
+    if (SUCCEEDED(MFGetAttributeSize(configured, MF_MT_FRAME_SIZE, &cfgW, &cfgH)) &&
+        SUCCEEDED(MFGetAttributeSize(cand, MF_MT_FRAME_SIZE, &candW, &candH)) &&
+        (candW != cfgW || candH != cfgH)) {
+        return false;
+    }
+    auto u32Compatible = [&](const GUID& key) {
+        UINT32 candVal = 0, cfgVal = 0;
+        return FAILED(configured->GetUINT32(key, &cfgVal)) ||
+               FAILED(cand->GetUINT32(key, &candVal)) || candVal == cfgVal;
+    };
+    if (!u32Compatible(MF_MT_MPEG2_PROFILE)) return false;
+    UINT32 cfgTransfer = 0;
+    if (SUCCEEDED(configured->GetUINT32(MF_MT_TRANSFER_FUNCTION, &cfgTransfer)) &&
+        cfgTransfer == MFVideoTransFunc_2084) {
+        for (const GUID& key : {MF_MT_TRANSFER_FUNCTION, MF_MT_VIDEO_PRIMARIES,
+                                MF_MT_YUV_MATRIX, MF_MT_VIDEO_NOMINAL_RANGE}) {
+            if (!u32Compatible(key)) return false;
+        }
+    }
+    return true;
+}
+
+void completeOutputCandidate(IMFMediaType* cand, IMFMediaType* configured) {
+    if (!configured) return;
+    auto copyGuidIfMissing = [&](const GUID& key) {
+        GUID existing = GUID_NULL, cfg = GUID_NULL;
+        if (FAILED(cand->GetGUID(key, &existing)) && SUCCEEDED(configured->GetGUID(key, &cfg))) {
+            cand->SetGUID(key, cfg);
+        }
+    };
+    auto copyU32IfMissing = [&](const GUID& key) {
+        UINT32 existing = 0, cfg = 0;
+        if (FAILED(cand->GetUINT32(key, &existing)) && SUCCEEDED(configured->GetUINT32(key, &cfg))) {
+            cand->SetUINT32(key, cfg);
+        }
+    };
+    auto copyU64IfMissing = [&](const GUID& key) {
+        UINT64 existing = 0, cfg = 0;
+        if (FAILED(cand->GetUINT64(key, &existing)) && SUCCEEDED(configured->GetUINT64(key, &cfg))) {
+            cand->SetUINT64(key, cfg);
+        }
+    };
+    copyGuidIfMissing(MF_MT_MAJOR_TYPE);
+    copyGuidIfMissing(MF_MT_SUBTYPE);
+    copyU64IfMissing(MF_MT_FRAME_SIZE);
+    copyU64IfMissing(MF_MT_FRAME_RATE);
+    copyU64IfMissing(MF_MT_PIXEL_ASPECT_RATIO);
+    copyU32IfMissing(MF_MT_AVG_BITRATE);
+    copyU32IfMissing(MF_MT_INTERLACE_MODE);
+    copyU32IfMissing(MF_MT_MPEG2_PROFILE);
+    copyU32IfMissing(MF_MT_YUV_MATRIX);
+    copyU32IfMissing(MF_MT_VIDEO_PRIMARIES);
+    copyU32IfMissing(MF_MT_TRANSFER_FUNCTION);
+    copyU32IfMissing(MF_MT_VIDEO_NOMINAL_RANGE);
+}
+
+} // namespace
+
 bool Encoder::drainOutput(const Packet& callback, std::string* err) {
     MFT_OUTPUT_DATA_BUFFER outBuf{};
     outBuf.dwStreamID = outStreamId_;
@@ -383,15 +453,31 @@ bool Encoder::drainOutput(const Packet& callback, std::string* err) {
     if (outBuf.pEvents) outBuf.pEvents->Release();
     if (hr == MF_E_TRANSFORM_NEED_MORE_INPUT) return true;
     if (hr == MF_E_TRANSFORM_STREAM_CHANGE) {
-        ComPtr<IMFMediaType> newType;
-        if (SUCCEEDED(mft_->GetOutputAvailableType(outStreamId_, 0, &newType))) {
-            mft_->SetOutputType(outStreamId_, newType.Get(), 0);
-            MFT_OUTPUT_STREAM_INFO info{};
-            if (SUCCEEDED(mft_->GetOutputStreamInfo(outStreamId_, &info))) {
-                providesSamples_ = (info.dwFlags & (MFT_OUTPUT_STREAM_PROVIDES_SAMPLES | MFT_OUTPUT_STREAM_CAN_PROVIDE_SAMPLES)) != 0;
-                outBufferSize_ = std::max<DWORD>(info.cbSize, 1024 * 1024);
+        ComPtr<IMFMediaType> configured;
+        mft_->GetOutputType(outStreamId_, 0, &configured);
+        HRESULT lastHr = MF_E_NO_MORE_TYPES;
+        bool reconfigured = false;
+        for (DWORD typeIdx = 0; ; ++typeIdx) {
+            ComPtr<IMFMediaType> newType;
+            const HRESULT typeHr = mft_->GetOutputAvailableType(outStreamId_, typeIdx, &newType);
+            if (typeHr == MF_E_NO_MORE_TYPES) break;
+            if (FAILED(typeHr)) { lastHr = typeHr; break; }
+            if (!outputCandidateCompatible(newType.Get(), configured.Get())) {
+                lastHr = MF_E_INVALIDMEDIATYPE;
+            } else {
+                completeOutputCandidate(newType.Get(), configured.Get());
+                lastHr = mft_->SetOutputType(outStreamId_, newType.Get(), 0);
+                if (SUCCEEDED(lastHr)) { reconfigured = true; break; }
             }
+            if (typeIdx == UINT32_MAX) break;
         }
+        if (!reconfigured) return requireHr(lastHr, "SetOutputType after stream change", err);
+        MFT_OUTPUT_STREAM_INFO info{};
+        if (!requireHr(mft_->GetOutputStreamInfo(outStreamId_, &info), "GetOutputStreamInfo", err)) return false;
+        providesSamples_ = (info.dwFlags & (MFT_OUTPUT_STREAM_PROVIDES_SAMPLES | MFT_OUTPUT_STREAM_CAN_PROVIDE_SAMPLES)) != 0;
+        outBufferSize_ = std::max<DWORD>(info.cbSize, 1024 * 1024);
+        // Wait for the next ProcessOutput (next drain pass) with the new type,
+        // mirroring upstream async handling for Intel QSV (#377).
         return true;
     }
     if (!requireHr(hr, "ProcessOutput", err)) return false;
