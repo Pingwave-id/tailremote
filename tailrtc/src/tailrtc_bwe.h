@@ -96,6 +96,13 @@ typedef struct tailrtc_bwe_s {
     int was_idle_alr;
     int64_t idle_exit_us;
     int64_t burst_ramp_until_us;
+    int64_t roam_pause_until_us;
+    int64_t last_pkt_recv_us;
+    int64_t last_pkt_send_us;
+    int64_t last_send_us;
+    int64_t sender_idle_gap_us;
+    uint16_t last_pkt_seq;
+    int64_t last_delay_max_us;
 
     /* Acknowledged bitrate estimator (350 ms sliding window + 120 ms fast window) */
     tailrtc_bwe_ack_sample_t ack_ring[TAILRTC_BWE_ACK_WINDOW];
@@ -107,6 +114,7 @@ typedef struct tailrtc_bwe_s {
 
     /* Relative one-way queuing delay tracker (2-bucket windowed min-OWD) */
     int has_owd;
+    int64_t last_owd_us;
     int64_t owd_win_cur_us;
     int64_t owd_win_prev_us;
     int64_t owd_win_start_us;

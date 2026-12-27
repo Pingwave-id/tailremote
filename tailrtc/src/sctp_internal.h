@@ -121,7 +121,10 @@ struct tailrtc_sctp_s {
     uint64_t rto_ms;
     uint64_t sack_expire_ms;
     int sack_pending;
+    int in_feed;
+    int sack_now;
     uint32_t rx_unacked_pkts;
+    uint32_t rx_ooo_count;
     uint32_t dup_tsns[8];
     size_t dup_tsn_count;
 
@@ -134,6 +137,7 @@ struct tailrtc_sctp_s {
     _Atomic int dc_open_atomic;
     _Atomic uint16_t dc_stream_id_atomic;
     uint64_t interactive_streams;
+    uint64_t bulk_streams;
 
     /* Outbound in-flight chunk ring (I/O-thread-only) */
     sctp_tx_chunk_t tx_chunks[SCTP_TX_WINDOW];
@@ -160,18 +164,8 @@ struct tailrtc_sctp_s {
     uint8_t rx_msg_buf[TAILRTC_SCTP_MAX_MSG_SIZE];
 };
 
-static inline uint16_t sctp_rd_be16(const uint8_t *p)
-{
-    return (uint16_t)(((uint16_t)p[0] << 8) | (uint16_t)p[1]);
-}
-
-static inline uint32_t sctp_rd_be32(const uint8_t *p)
-{
-    return ((uint32_t)p[0] << 24) |
-           ((uint32_t)p[1] << 16) |
-           ((uint32_t)p[2] << 8)  |
-           (uint32_t)p[3];
-}
+static inline uint16_t sctp_rd_be16(const uint8_t *p) { return tailrtc_rd_be16(p); }
+static inline uint32_t sctp_rd_be32(const uint8_t *p) { return tailrtc_rd_be32(p); }
 
 static inline uint32_t sctp_rd_le32(const uint8_t *p)
 {
@@ -181,19 +175,8 @@ static inline uint32_t sctp_rd_le32(const uint8_t *p)
            ((uint32_t)p[3] << 24);
 }
 
-static inline void sctp_wr_be16(uint8_t *p, uint16_t v)
-{
-    p[0] = (uint8_t)((v >> 8) & 0xFFu);
-    p[1] = (uint8_t)(v & 0xFFu);
-}
-
-static inline void sctp_wr_be32(uint8_t *p, uint32_t v)
-{
-    p[0] = (uint8_t)((v >> 24) & 0xFFu);
-    p[1] = (uint8_t)((v >> 16) & 0xFFu);
-    p[2] = (uint8_t)((v >> 8) & 0xFFu);
-    p[3] = (uint8_t)(v & 0xFFu);
-}
+static inline void sctp_wr_be16(uint8_t *p, uint16_t v) { tailrtc_wr_be16(p, v); }
+static inline void sctp_wr_be32(uint8_t *p, uint32_t v) { tailrtc_wr_be32(p, v); }
 
 static inline void sctp_wr_le32(uint8_t *p, uint32_t v)
 {
@@ -227,6 +210,7 @@ int sctp_send_raw_packet(tailrtc_sctp_t *sctp,
 
 /* DATA / SACK / FORWARD-TSN / DCEP / TX queue (sctp_data.c) */
 void sctp_send_sack(tailrtc_sctp_t *sctp);
+void sctp_request_sack(tailrtc_sctp_t *sctp);
 int sctp_send_data_chunk(tailrtc_sctp_t *sctp, const sctp_tx_chunk_t *c);
 void sctp_flush_tx(tailrtc_sctp_t *sctp, uint64_t now_ms);
 int sctp_enqueue_chunks(tailrtc_sctp_t *sctp,

@@ -16,6 +16,7 @@
 #define BWE_MAX_THRESH_DT_MS   100.0
 #define BWE_OVERUSE_TIME_MS    85.0
 #define BWE_OWD_WIN_US         10000000LL
+#define BWE_OWD_SILENCE_US     1200000LL
 
 #include "bwe/rate.h"
 
@@ -134,6 +135,13 @@ void tailrtc_bwe_on_packet_sent(tailrtc_bwe_t *bwe,
     slot->is_rtx = is_rtx ? 1u : 0u;
     slot->reported = 0u;
     slot->send_time_us = send_time_us;
+    if (bwe->last_send_us > 0 && send_time_us > bwe->last_send_us &&
+        (send_time_us - bwe->last_send_us) >= BWE_OWD_SILENCE_US) {
+        bwe->sender_idle_gap_us = send_time_us;
+    }
+    if (send_time_us > bwe->last_send_us) {
+        bwe->last_send_us = send_time_us;
+    }
     fb_bitmap_clear(bwe, twcc_seq);
     if (!bwe->has_sent_seq || (int16_t)(twcc_seq - bwe->last_sent_seq) > 0) {
         bwe->has_sent_seq = 1;
@@ -167,6 +175,52 @@ static double trendline_linear_fit(const tailrtc_bwe_t *bwe)
         return 0.0;
     }
     return num / den;
+}
+
+static void trendline_reset_bursts(tailrtc_bwe_t *bwe)
+{
+    bwe->prev_burst.valid = 0;
+    bwe->cur_burst.valid = 0;
+    bwe->accumulated_delay_ms = 0.0;
+    bwe->smoothed_delay_ms = 0.0;
+    bwe->has_first_arrival = 0;
+    bwe->prev_modified_trend = 0.0;
+    bwe->threshold_ms = 12.5;
+    bwe->trend_count = 0;
+    bwe->trend_head = 0;
+    bwe->overuse_time_ms = -1.0;
+    bwe->overuse_counter = 0;
+    bwe->bw_state = TAILRTC_BW_NORMAL;
+}
+
+static void bwe_handle_silence_restart(tailrtc_bwe_t *bwe, int64_t now_us)
+{
+    trendline_reset_bursts(bwe);
+    bwe->ack_head = 0;
+    bwe->ack_count = 0;
+    bwe->acked_bps = 0.0;
+    bwe->fast_acked_bps = 0.0;
+    bwe->sent_rate_head = 0;
+    bwe->sent_rate_count = 0;
+    bwe->sent_bps = 0.0;
+    bwe->loss_win_recv = 0;
+    bwe->loss_win_lost = 0;
+    bwe->loss_win_start_us = now_us;
+    bwe->last_loss_rate = 0.0;
+    bwe->loss_target_bps = bwe->max_bps;
+    bwe->had_overuse = 0;
+    bwe->last_delay_max_us = 0;
+    bwe->rate_state = 0;
+    bwe->last_rate_update_us = now_us;
+    uint32_t restart_bps = clamp_u32(4000000.0, bwe->min_bps, bwe->max_bps);
+    if (bwe->delay_target_bps < restart_bps) {
+        bwe->delay_target_bps = restart_bps;
+    }
+    bwe->idle_exit_us = now_us;
+    bwe->burst_ramp_until_us = now_us + 2800000LL;
+    bwe->roam_pause_until_us = 0;
+    bwe->last_pkt_recv_us = 0;
+    bwe->last_pkt_send_us = 0;
 }
 
 static void trendline_update(tailrtc_bwe_t *bwe, double recv_time_ms, double delay_delta_ms)
@@ -296,9 +350,10 @@ static void burst_add_packet(tailrtc_bwe_t *bwe, int64_t send_us, int64_t recv_u
     bwe->cur_burst.last_recv_us = recv_us;
 }
 
-static void owd_update(tailrtc_bwe_t *bwe, int64_t now_us, int64_t fb_min_owd_us)
+static void owd_update(tailrtc_bwe_t *bwe, int64_t now_us, int64_t fb_min_owd_us, int reset_baseline)
 {
-    if (!bwe->has_owd) {
+    bwe->last_owd_us = now_us;
+    if (!bwe->has_owd || reset_baseline) {
         bwe->has_owd = 1;
         bwe->owd_win_cur_us = bwe->owd_win_prev_us = fb_min_owd_us;
         bwe->owd_anchor_us = fb_min_owd_us;
@@ -680,6 +735,7 @@ int tailrtc_bwe_on_twcc_feedback(tailrtc_bwe_t *bwe,
         bwe->last_ref_time_24 = (int32_t)ref_24;
     }
 
+
     int silence_restarted = 0;
     if (bwe->has_owd && now_us > bwe->last_owd_us &&
         (now_us - bwe->last_owd_us) >= BWE_OWD_SILENCE_US) {
@@ -707,6 +763,7 @@ int tailrtc_bwe_on_twcc_feedback(tailrtc_bwe_t *bwe,
     }
 
     int64_t recv_time_us = bwe->ref_time_base_us;
+    int64_t fb_min_owd_us = 0;
     int64_t fb_last_owd_us = 0;
     int has_fb_owd = 0;
     int64_t fb_max_send_us = 0;
@@ -812,7 +869,7 @@ int tailrtc_bwe_on_twcc_feedback(tailrtc_bwe_t *bwe,
     if (burst_bytes >= 16384u) {
         bwe->burst_delivery_bps = burst_bytes * 8000000.0 / (double)(burst_us + 250);
     }
-    if (has_fb_owd) owd_update(bwe, now_us, fb_min_owd_us, fb_last_owd_us, silence_restarted);
+    if (has_fb_owd) owd_update(bwe, now_us, fb_min_owd_us, silence_restarted);
     if (has_fb_max_send) {
         bwe->fb_max_send_us = fb_max_send_us;
         bwe->has_fb_max_send = 1;
