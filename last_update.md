@@ -85,6 +85,21 @@ IPA di release juga bernama/berversi 2.3.0 (loop). Diperbaiki dengan bump `MARKE
 ke `2.4.0`, rebuild IPA via workflow iOS, dan mengganti aset IPA di GitHub Release v2.4.0
 (`TailRemote-2.3.0-unsigned.ipa` → `TailRemote-2.4.0-unsigned.ipa`). Isi native app tidak berubah.
 
+## Adopsi upstream v2.5.0 + v2.5.1 (2026-12-27)
+
+Branch `adopt-upstream-v2.5.1` dari `main` @ `3125b4b`. Cherry-pick selektif ~35 commit upstream
+v2.5.0/v2.5.1 untuk Windows + web/iOS + TailRTC, diadaptasi ke struktur fork. Detail fitur ada di
+section `## v2.5.1` pada `CHANGELOG.md`. `MARKETING_VERSION` iOS langsung dibump ke `2.5.1`
+agar tidak mengulang loop update v2.4.0.
+
+Tidak diadopsi (defer/skip): HDR10 otomatis, pen/binary focus frames, migrasi binary DataChannel
+penuh, refactor modul BWE upstream, refactor HostState/web hot-path, mDNS `deviceId`, rework
+Android inputmode proxy, UI Get Tailscale di panel, packaging BCJ2/Zopfli, cleanup yang
+bergantung PeerCache, penghapusan test upstream, dan semua perubahan macOS/Linux.
+
+Verifikasi lokal: build Windows MSVC penuh sukses; ctest Windows 22/22; TailRTC standalone 8/8;
+node test web 198/198 (termasuk clipboard-read, datachannel-recovery e2e dengan Chrome lokal).
+
 ## Rilis
 
 - Merge branch ini ke `main`, push, lalu tag **`v2.4.0`** di `main` dan push tag.

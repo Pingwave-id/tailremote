@@ -3,6 +3,21 @@
 All notable changes to TailRemote are documented in this file.
 Each release section is the single source of truth for GitHub Release notes (extracted via `python3 scripts/extract-changelog.py <version>`).
 
+## v2.5.1 (2026-12-27)
+
+### Highlights
+- **Selected upstream v2.5.0 + v2.5.1 adoption (Windows and web/iOS only)**: Cherry-picked upstream fixes onto this fork's structure, preserving fork customizations (own update feed, beta labels, iOS native viewer, consolidated input/encoder modules). macOS/Linux-only changes are not included; this fork targets Windows + web/iOS.
+- **LAN audio continuity**: Audio/video media clocks aligned on Windows (exact 960-sample RTP timestamp steps), video keyframe bursts bounded while audio is flowing, pacer debt bound, native WebRTC audio buffering (playout targets applied to video only), and NetEQ smoothness asserted in release smoke.
+- **Transport and BWE**: SCTP receive buffering rework, ABORT verification-tag validation, bandwidth-estimation congestion fixes (transient-delay growth, backoff, idle recovery, silence restart with burst tracking), hover/NACK pacing, and Windows timer/MMCSS improvements.
+- **Live stream resize**: Data Saver drops to 1x and streams resize live on Windows without encoder recreation; H.264/HEVC SDP levels are negotiated for the maximum refresh tier with fallback probing at the requested fps.
+- **Mobile/web polish**: Bottom overscroll slack and pan above the mouse dock, deferred-tap and velocity mouse improvements, IME key normalization with committed-text flush before Enter, empty-code Shift resolution by key location, space/punctuation physical shortcuts when soft modifiers are latched, storage access guards for restricted browsers, and auth cards lifted above the mobile soft keyboard.
+
+### Fixes
+- **Windows**: Intel QSV async MFT stream-change candidate selection; settings user ACL preserved across service install/remove; mapped-network-drive (`\\?\UNC\`) folder uploads; hardened ownership/DACL on installed and updated files; PnP virtual-display restart when elevated with localized headless errors; Wake-on-LAN local-subnet broadcast matching; tray quit closes open panels; NumLock emitted as non-extended scan code 0x45; PeerRelay paths classified separately from DERP.
+- **Web viewer**: Session recovers when the reliable input DataChannel closes mid-stream; auto-reconnect stops when the browser WebRTC API is unavailable; codec picker removed (codec chosen automatically, `?codec=h264|h265` debug override); HEVC decode-stall overlay streamlined; stats polling stops for inactive/retiring sessions.
+
+This fork adopts selected upstream v2.5.0/v2.5.1 changes for Windows and web/iOS. HDR10 automatic negotiation, pen/binary focus frames, the full binary DataChannel migration, the TailRTC BWE module refactor, the upstream HostState and web hot-path refactors, mDNS `deviceId` advertising, the Android inputmode proxy rework, Get Tailscale panel UI, and macOS/Linux-only changes are not included.
+
 ## v2.4.0 (2026-12-22)
 
 ### Highlights
