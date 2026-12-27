@@ -1,4 +1,5 @@
 import { setReliableChannelCloseHandler } from './input-sender.js';
+import { createKeyCodeResolver } from './input-soft-keyboard.js';
 import { installTouchInput } from './input-touch.js';
 import { extractClipboardData } from './transfer-clipboard.js';
 
@@ -197,7 +198,8 @@ export function installInput({ stage, zoom, touchViewer, touchCursor, softKeyboa
   let lastClick = { button: -1, count: 0 };
   const held = new Set();
   const wireHeld = new Set();
-  const resolvedCodes = new Map();
+  const keyResolver = createKeyCodeResolver(held);
+  const physicalToWire = new Map();
   const metaChordKeys = new Set();
   const pendingModReleases = new Map();
   const { latched } = state;
@@ -469,69 +471,16 @@ export function installInput({ stage, zoom, touchViewer, touchCursor, softKeyboa
     { passive: false },
   );
 
-  const hangulDegradedKeys = new Set(['', 'HangulMode', 'Process', 'Unidentified', 'Alt', 'AltGraph']);
-  const hangulDegradedKeyCodes = new Set([21, 18, 229]);
-  const imeKeyCodes = new Map([
-    ['HangulMode', 'Lang1'],
-    ['HanjaMode', 'Lang2'],
-    ['KanaMode', 'KanaMode'],
-    ['Hiragana', 'KanaMode'],
-    ['Katakana', 'KanaMode'],
-    ['HiraganaKatakana', 'KanaMode'],
-    ['Convert', 'Convert'],
-    ['NonConvert', 'NonConvert'],
-    ['Eisu', 'Lang2'],
-    ['Alphanumeric', 'Lang2'],
-  ]);
-  function rawKeyCode(event) {
-    return event.code && event.code !== 'Unidentified' ? event.code : '';
-  }
-  function resolveKeyCode(event) {
-    const raw = rawKeyCode(event);
-    if (event.key === 'HangulMode') return 'Lang1';
-    return raw || imeKeyCodes.get(event.key) || '';
-  }
-  function matchesResolvedEntry(raw, event, entry) {
-    if (!entry) return false;
-    if (raw) return true;
-    if (!hangulDegradedKeys.has(event.key || '')) return false;
-    const kc = event.keyCode || 0;
-    if (kc && kc !== entry.keyCode && !hangulDegradedKeyCodes.has(kc)) return false;
-    if (event.location && entry.location && event.location !== entry.location) return false;
-    return true;
-  }
-  function hasResolvedKey(event) {
-    if (resolveKeyCode(event)) return true;
-    if (event.type !== 'keyup' && !event.repeat) return false;
-    const raw = rawKeyCode(event);
-    return matchesResolvedEntry(raw, event, resolvedCodes.get(raw));
-  }
   function hardwareKey(event) {
     const down = event.type === 'keydown';
-    const raw = rawKeyCode(event);
-    let code;
-    if (down) {
-      const entry = resolvedCodes.get(raw);
-      const prev = matchesResolvedEntry(raw, event, entry) ? entry.code : undefined;
-      code = event.repeat && prev ? prev : resolveKeyCode(event);
-      if (!code) return;
-      if (prev && prev !== code) {
-        resolvedCodes.delete(raw);
-        if (held.delete(prev)) key('up', prev, eventModifiers(event), false);
+    const code = keyResolver.resolveEvent(event, (prev) => {
+      if (held.delete(prev)) {
+        const prevWire = physicalToWire.get(prev) || prev;
+        physicalToWire.delete(prev);
+        key('up', prevWire, eventModifiers(event), false);
       }
-      if (code !== raw && !(event.repeat && prev)) {
-        resolvedCodes.set(raw, { code, keyCode: event.keyCode || 0, location: event.location || 0 });
-      }
-    } else {
-      const entry = resolvedCodes.get(raw);
-      if (matchesResolvedEntry(raw, event, entry)) {
-        code = entry.code;
-        resolvedCodes.delete(raw);
-      } else {
-        code = resolveKeyCode(event);
-      }
-      if (!code) return;
-    }
+    });
+    if (!code) return;
     if (down && getHost?.()?.platform === 'windows' &&
         event.ctrlKey && event.altKey && !event.metaKey &&
         (code === 'End' || code === 'Delete')) {
@@ -611,7 +560,7 @@ export function installInput({ stage, zoom, touchViewer, touchCursor, softKeyboa
     !node || node === window || node === document ||
     node === document.body || node === document.documentElement;
   function fallbackHardwareKey(event) {
-    if (event.defaultPrevented || !hasResolvedKey(event)) return;
+    if (event.defaultPrevented || !keyResolver.hasResolvedKey(event)) return;
     if (!isUnclaimedFocus(document.activeElement) || !isUnclaimedFocus(event.target)) return;
     const conn = document.getElementById?.('connection');
     if (conn && !conn.hidden) return;
@@ -689,7 +638,8 @@ export function installInput({ stage, zoom, touchViewer, touchCursor, softKeyboa
     }
     held.clear();
     wireHeld.clear();
-    resolvedCodes.clear();
+    keyResolver.clear();
+    physicalToWire.clear();
     metaChordKeys.clear();
     latched.clear();
     pendingModReleases.clear();
