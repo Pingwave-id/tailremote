@@ -211,24 +211,12 @@ export function initOverlay({
     }
     if (update?.state !== 'installing' || hostUpdating) return;
     panels.closePanel();
-<<<<<<< HEAD
     writeStorage('sessionStorage', UPDATED_VERSION_KEY, update.available || '');
     showConnection(t('update.reconnectingTitle', { version: update.available || '' }));
     hostUpdating = true;
     $('connectionSub').textContent = t('update.reconnectingSub');
     $('connectionSub').hidden = false;
     const expectedVersion = update.available;
-=======
-    writeStorage('sessionStorage', UPDATED_VERSION_KEY, update.available || '');
-    if (installing) {
-      showConnection(t('update.reconnectingTitle', { version: update.available || '' }));
-      hostUpdating = true;
-      $('connectionSub').textContent = t('update.reconnectingSub');
-      $('connectionSub').hidden = false;
-    }
-    initialVersion = update.current;
-    expectedVersion = update.available;
->>>>>>> 78de7a6 (Guard web viewer localStorage and sessionStorage accesses)
     const pollGeneration = ++updatePollGeneration;
     const deadline = Date.now() + 45000;
     const poll = async () => {

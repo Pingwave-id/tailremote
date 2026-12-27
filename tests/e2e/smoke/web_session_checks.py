@@ -1,14 +1,11 @@
 """Session capability checks in headless Chrome."""
 
-<<<<<<< HEAD
-=======
 import copy
 import re
->>>>>>> 78de7a6 (Guard web viewer localStorage and sessionStorage accesses)
 import time
 
 from .cdp import CDPClient
-from .web_harness import Diagnostics
+from .web_harness import Diagnostics, open_cdp_target
 
 
 _NO_WEBRTC_TITLE = "This browser cannot show the remote desktop. Try another browser."
@@ -133,8 +130,6 @@ def _run_missing_webrtc_case(ws_url: str, url: str, offer_requests: list, stub_j
 def run_missing_webrtc_check(ws_url: str, url: str, offer_requests: list) -> None:
     _run_missing_webrtc_case(ws_url, url, offer_requests, "delete window.RTCPeerConnection;", "deleted")
     _run_missing_webrtc_case(ws_url, url, offer_requests, "window.RTCPeerConnection = {};", "non-callable")
-<<<<<<< HEAD
-=======
 
 
 def _max_h264_level(sdp: str) -> int:
@@ -410,4 +405,3 @@ def run_unavailable_storage_check(
     finally:
         status_state.clear()
         status_state.update(saved_status)
->>>>>>> 78de7a6 (Guard web viewer localStorage and sessionStorage accesses)
