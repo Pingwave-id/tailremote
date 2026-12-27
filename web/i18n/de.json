@@ -112,6 +112,7 @@
   "mode.matchPhysicalTitle": "Auflösung des Host-Mac-Monitors ändern",
   "mode.restore": "Wiederherstellen",
   "mode.useVirtual": "Virtuellen Bildschirm nutzen",
+  "mode.noPhysicalMonitor": "Kein Monitor erkannt. Füge einen virtuellen Bildschirm hinzu, um die Größe dieses Bildschirms zu verwenden.",
   "mode.hostResolution": "Host-Auflösung",
   "transfer.uploadFailed": "Upload fehlgeschlagen.",
   "transfer.copiedOn": "Kopiert auf {name}",

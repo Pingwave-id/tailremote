@@ -112,6 +112,7 @@
   "mode.matchPhysicalTitle": "호스트 Mac 모니터 해상도 변경",
   "mode.restore": "복원",
   "mode.useVirtual": "가상 디스플레이 사용",
+  "mode.noPhysicalMonitor": "연결된 모니터가 없습니다. 이 화면에 맞추려면 가상 디스플레이를 추가하세요.",
   "mode.hostResolution": "호스트 해상도",
   "transfer.uploadFailed": "업로드에 실패했습니다.",
   "transfer.copiedOn": "{name}에서 복사됨",
