@@ -257,9 +257,9 @@ test('mouse dock button hold-and-slide enforces 3px deadzone and drags smoothly'
     closePanel() {},
   });
 
-  // Normal click with <3px jitter never calls dragMouse or drifts mouseDock
+  // Normal click with <8px jitter never calls dragMouse or drifts mouseDock
   leftBtn.dispatch('pointerdown', { pointerId: 1, clientX: 100, clientY: 200 });
-  leftBtn.dispatch('pointermove', { pointerId: 1, clientX: 102, clientY: 201 }); // hypot ~2.24 < 3
+  leftBtn.dispatch('pointermove', { pointerId: 1, clientX: 102, clientY: 201 }); // hypot ~2.24 < 8
   leftBtn.dispatch('pointerup', { pointerId: 1, clientX: 102, clientY: 201 });
   assert.deepEqual(calls, [
     ['down', 0],
@@ -268,11 +268,11 @@ test('mouse dock button hold-and-slide enforces 3px deadzone and drags smoothly'
   assert.equal(dockClasses.has('dragging'), false);
   assert.equal(dockStyle.transform, '');
 
-  // Hold-and-slide >=3px drags incrementally, applies bounded rubber-band drift, and springs back on release
+  // Hold-and-slide >=8px drags incrementally, applies bounded rubber-band drift, and springs back on release
   calls.length = 0;
   rightBtn.dispatch('pointerdown', { pointerId: 7, clientX: 50, clientY: 50 });
   rightBtn.dispatch('pointermove', { pointerId: 99, clientX: 90, clientY: 90 });
-  rightBtn.dispatch('pointermove', { pointerId: 7, clientX: 53, clientY: 54 }); // hypot 5 >= 3
+  rightBtn.dispatch('pointermove', { pointerId: 7, clientX: 58, clientY: 54 }); // hypot ~8.9 >= 8
   assert.equal(dockClasses.has('dragging'), true);
   assert.equal(dockStyle.transition, 'none');
   rightBtn.dispatch('pointermove', { pointerId: 7, clientX: 60, clientY: 52 });
@@ -295,8 +295,7 @@ test('mouse dock button hold-and-slide enforces 3px deadzone and drags smoothly'
   rightBtn.dispatch('pointermove', { pointerId: 7, clientX: 70, clientY: 60 }); // after release: ignored
   assert.deepEqual(calls, [
     ['down', 2],
-    ['drag', 3, 4],
-    ['drag', 7, -2],
+    ['drag', 2, -2],
     ['drag', -560, -552],
     ['up', 2],
   ]);
