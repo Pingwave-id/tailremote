@@ -7,6 +7,7 @@ const $ = (id) => document.getElementById(id);
 export function formatNetworkPath(path) {
   if (!path) return '';
   if (path === 'direct') return 'Direct';
+  if (path === 'peer-relay') return 'Peer relay';
   if (path.startsWith('relay:')) {
     const region = path.slice(6).trim();
     return region ? 'DERP (' + region + ')' : 'DERP';

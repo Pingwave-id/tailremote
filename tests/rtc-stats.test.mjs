@@ -22,6 +22,7 @@ const {
   initSession,
 } = sessionMod;
 const { createWeakNetworkDetector, resolveSlowConnectActions, initOverlay } = await import('../web/overlay.js');
+const { formatNetworkPath } = await import('../web/panels.js');
 
 test('summarizeRtcStats formats succeeded pair and video counters', () => {
   const report = new Map([
@@ -531,4 +532,13 @@ test('setTouchCursorShape hides touch cursor on none and restores on default', a
     globalThis.document = prevDoc;
     globalThis.window = prevWin;
   }
+});
+
+test('formatNetworkPath maps direct, peer-relay, DERP, and empty values', () => {
+  assert.equal(formatNetworkPath('direct'), 'Direct');
+  assert.equal(formatNetworkPath('peer-relay'), 'Peer relay');
+  assert.equal(formatNetworkPath('relay:tok'), 'DERP (tok)');
+  assert.equal(formatNetworkPath('relay:'), 'DERP');
+  assert.equal(formatNetworkPath(''), '');
+  assert.equal(formatNetworkPath('unknown'), '');
 });
