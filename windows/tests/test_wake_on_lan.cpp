@@ -8,6 +8,16 @@
 using namespace tv;
 using namespace tv::wol;
 
+static int g_checks = 0;
+#define CHECK(cond)                                                                      \
+    do {                                                                                 \
+        ++g_checks;                                                                      \
+        if (!(cond)) {                                                                   \
+            std::fprintf(stderr, "FAIL %s:%d: %s\n", __FILE__, __LINE__, #cond);        \
+            return 1;                                                                    \
+        }                                                                                \
+    } while (0)
+
 int main() {
     // 1. Magic packet exact 102-byte format
     {
