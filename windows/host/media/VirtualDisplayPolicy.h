@@ -1,6 +1,8 @@
 #pragma once
 
 #include <cstdint>
+#include <cstdio>
+#include <string>
 
 namespace tv::vdd::policy {
 
@@ -13,6 +15,24 @@ constexpr int virtualPixelSide(int logical, bool hiDPI, int minimum) {
 
 constexpr uint32_t kDnHasProblem = 0x00000400u; // DN_HAS_PROBLEM
 constexpr uint32_t kCmProbDisabled = 22u;       // CM_PROB_DISABLED
+
+constexpr uint32_t kCertEUntrustedRoot = 0x800B0109u;
+constexpr uint32_t kCertEChaining = 0x800B010Au;
+constexpr uint32_t kSetupApiTrustNotEstablished = 0xE0000242u;
+constexpr uint32_t kSetupApiPublisherNotTrusted = 0xE0000243u;
+constexpr uint32_t kErrNoMoreItems = 259u;
+constexpr uint32_t kErrRebootRequired = 3010u;
+constexpr uint32_t kVddExitMagicMask = 0xFF000000u;
+constexpr uint32_t kVddExitMagic = 0x2D000000u;
+
+enum class InstallStage : uint8_t {
+    None = 0,
+    Pnputil = 1,
+    DeviceCreate = 2,
+    DeviceRegister = 3,
+    DeviceBind = 4,
+    DeviceNotDetected = 5,
+};
 
 enum class DriverState {
     NotInstalled,

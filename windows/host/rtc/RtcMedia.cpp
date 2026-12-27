@@ -264,8 +264,6 @@ VideoPipeline::VideoPipeline(Display display,
                         const auto desiredSize = targetSizeFor(currentDisplay, fps);
                         if (desiredSize.width != desktop->width() || desiredSize.height != desktop->height()) {
                             encoder.reset();
-                            encoderPackets.store(0, std::memory_order_release);
-                            encoderWatchdog.reset(false);
                             failed.clear();
                             if (!desktop->resizeOutput(desiredSize.width, desiredSize.height, &iterErr)) {
                                 iterFailed = true;
