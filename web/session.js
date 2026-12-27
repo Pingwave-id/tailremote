@@ -190,10 +190,12 @@ export function initSession({
   getHost,
   getDisplay,
   getPrefs,
+  getOfferFps,
   refreshSound,
   scheduleHide,
   onFirstFrame,
   onDisplayChange,
+  onSessionReady,
   getInput,
   getTransfer,
 }) {
@@ -668,8 +670,10 @@ export function initSession({
         pixelHeight: Math.max(2, Math.floor(Math.round(display.pixelHeight) / 2) * 2),
       };
       const effectiveCodec = hevcAutoFallback && prefs.codec === 'auto' ? 'H264' : prefs.codec;
+      const requestFps = prefs.fps;
+      const offerFps = getOfferFps ? getOfferFps() : prefs.fps;
       const autoHEVC = effectiveCodec === 'auto' &&
-        await supportsEfficientHEVC(host.codecs, localCodecs, streamGeometry, prefs.fps);
+        await supportsEfficientHEVC(host.codecs, localCodecs, streamGeometry, offerFps);
       const preferred = codecName(effectiveCodec === 'auto' ? (autoHEVC ? 'H265' : 'H264') : effectiveCodec);
       if (localCodecs.length && transceiver.setCodecPreferences) {
         const priority = (c) => {
@@ -683,13 +687,13 @@ export function initSession({
         transceiver.setCodecPreferences([...localCodecs].sort((a, b) => priority(a) - priority(b)));
       }
       if (prefs.audio) pc.addTransceiver('audio', { direction: 'recvonly' });
-      const offerMeta = await setViewerOffer(pc, streamGeometry, prefs.fps, effectiveCodec);
+      const offerMeta = await setViewerOffer(pc, streamGeometry, offerFps, effectiveCodec);
       // The browser connects to the private UDP candidate in the host answer.
       if (generation !== version) return;
       const request = {
         sdp: pc.localDescription.sdp,
         displayID: display.id,
-        fps: prefs.fps,
+        fps: requestFps,
         audio: prefs.audio,
         showCursor: false,
       };
@@ -705,6 +709,7 @@ export function initSession({
         request.maxHeight = maxSize.maxHeight;
       }
       session.offerMaxSize = maxSize ? { maxWidth: maxSize.maxWidth, maxHeight: maxSize.maxHeight } : null;
+      session.fps = request.fps;
       const answer = await api('/api/offer', 'POST', request);
       session.id = answer.sessionID;
       if (generation !== version) {
@@ -713,6 +718,7 @@ export function initSession({
       }
       await pc.setRemoteDescription({ type: 'answer', sdp: answer.sdp });
       if (generation !== version) return;
+      onSessionReady?.();
       $('sound').disabled = false;
       ensureVideoPlaying();
     } catch (error) {
