@@ -212,6 +212,7 @@ export function installClipboard({
   }
 
   async function readLocalClipboard() {
+    if (!navigator.clipboard) return null;
     const payload = await readClipboardPayload(navigator.clipboard);
     if (!payload) return null;
     if (payload.kind === 'files') {
