@@ -23,6 +23,7 @@ from pathlib import Path
 from typing import Any
 
 if __package__:
+    from .e2e.smoke.web_auth_checks import AuthSmokeHTTPHandler, run_auth_checks
     from .e2e.smoke.cdp import CDPClient
     from .e2e.smoke.web_checks import run_desktop_hover_60hz_pacing_check, run_direct_touch_pan_and_drag_check, run_display_panel_scroll_check, run_folder_drop_error_check, run_touch_cursor_pulse_check
     from .e2e.smoke.web_trackpad_checks import run_trackpad_bottom_check
@@ -37,6 +38,7 @@ if __package__:
         run_swap_ctrl_cmd_check,
     )
 else:
+    from e2e.smoke.web_auth_checks import AuthSmokeHTTPHandler, run_auth_checks
     from e2e.smoke.cdp import CDPClient
     from e2e.smoke.web_checks import run_desktop_hover_60hz_pacing_check, run_direct_touch_pan_and_drag_check, run_display_panel_scroll_check, run_folder_drop_error_check, run_touch_cursor_pulse_check
     from e2e.smoke.web_trackpad_checks import run_trackpad_bottom_check
@@ -80,7 +82,7 @@ def main() -> int:
         race_hooks: dict[str, Any] = {"lock": threading.Lock(), "stale_held": 0, "stale_sent": 0}
         handler_cls = type(
             "BoundSmokeHTTPHandler",
-            (SmokeHTTPHandler,),
+            (AuthSmokeHTTPHandler,),
             {
                 "status_state": status_state,
                 "mode_requests": mode_requests,
@@ -819,6 +821,8 @@ def main() -> int:
             run_trackpad_bottom_check(cdp, f"http://127.0.0.1:{port}", status_state, wait_until)
 
             time.sleep(0.15)
+
+            run_auth_checks(ws_url, f"http://127.0.0.1:{port}/", handler_cls)
 
             with diag.lock:
                 errors = (
