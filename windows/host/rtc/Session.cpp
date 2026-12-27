@@ -1,5 +1,6 @@
 #include "Session.h"
 #include "Json.h"
+#include "media/MediaClock.h"
 #include "media/TimerResolution.h"
 #include "Service.h"
 #include "TailHTTP.h"
@@ -112,6 +113,7 @@ void Session::closeSession() {
 
 void Session::onConnectedCb(void* ud) {
     auto* self = static_cast<Session*>(ud);
+    tailrtc_set_media_clock(self->transport_, mediaNowNs());
     self->connected_.store(true, std::memory_order_release);
     self->connectedAtMs_.store(GetTickCount64(), std::memory_order_release);
     self->stats->forceKeyFrame.store(true, std::memory_order_release);

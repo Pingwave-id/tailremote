@@ -1,6 +1,8 @@
 #include "RtcMedia.h"
+#include "../media/MediaClock.h"
 #include "../media/CapturePolicy.h"
 #include "../media/DesktopSync.h"
+#include "media_clock.h"
 #include <roapi.h>
 #include <algorithm>
 #include <chrono>
@@ -35,6 +37,7 @@ VideoPipeline::VideoPipeline(Display display,
         constexpr int kMaxConsecutiveErrors = 15;
         const auto epoch = std::chrono::steady_clock::now();
         bool respawnedForDesktop = false;
+        uint64_t lastVideoPtsUs = 0;
 
         auto targetSizeFor = [&](const Display& d, int fps) -> PixelSize {
             const int nativeW = std::max(2, static_cast<int>(std::max<LONG>(0, d.bounds.right - d.bounds.left)));
@@ -236,7 +239,6 @@ VideoPipeline::VideoPipeline(Display display,
                     int settleRemaining = 0;
                     bool settleRefreshPending = false;
                     int lastPacedFps = 0;
-                    double pacedTsUs = -1.0;
                     auto lastSent = std::chrono::steady_clock::time_point{};
                     auto next = std::chrono::steady_clock::now();
                     auto stillInterval = [&]() -> std::chrono::milliseconds {
@@ -380,21 +382,9 @@ VideoPipeline::VideoPipeline(Display display,
                             }
 
                             if (encOk) {
-                                const double rawUs = static_cast<double>(
-                                    std::chrono::duration_cast<std::chrono::microseconds>(now - epoch).count());
-                                const double stepUs = 1000000.0 / static_cast<double>(fps);
-                                if (pacedTsUs < 0.0 || !changed || lastPacedFps != fps) {
-                                    pacedTsUs = (pacedTsUs < 0.0) ? rawUs : std::max(rawUs, pacedTsUs + 1000.0);
-                                } else {
-                                    const double cand = pacedTsUs + stepUs;
-                                    const double err = rawUs - cand;
-                                    if (err >= -stepUs * 0.45 && err <= stepUs * 0.45) {
-                                        pacedTsUs = cand + err * 0.05;
-                                    } else {
-                                        pacedTsUs = std::max(rawUs, pacedTsUs + 1000.0);
-                                    }
-                                }
-                                const uint32_t rtpTs90k = static_cast<uint32_t>((static_cast<uint64_t>(pacedTsUs) * 90ULL) / 1000ULL);
+                                const uint64_t captureNs = changed ? desktop->captureTimeNs() : mediaNowNs();
+                                const uint64_t ptsUs = tr_media_video_pts_us(&lastVideoPtsUs, captureNs / 1000ULL);
+                                const uint32_t rtpTs90k = static_cast<uint32_t>(ptsUs * 9ULL / 100ULL);
                                 const bool isStaticSettle = !changed && !key;
                                 auto onEncoded = [&](const EncodedPacket& p) {
                                     if (onPacket) onPacket(p, static_cast<uint32_t>(p.pts));

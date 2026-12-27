@@ -62,6 +62,7 @@ public:
     void setSoftwareCaptureFps(int fps) { softwareCaptureFps_ = fps >= 1 ? fps : 30; }
     int width() const { return width_; }
     int height() const { return height_; }
+    uint64_t captureTimeNs() const { return captureTimeNs_; }
     bool cursorEmbedded() const { return cursorEmbedded_; }
     const char* cursorShape() const { return cursorShape_; }
     const char* captureMode() const;
@@ -100,6 +101,7 @@ private:
     bool convertWithShader(ID3D11Texture2D* texture, std::string* err);
     ID3D11Texture2D* tonemapToBgra(ID3D11Texture2D* texture, const D3D11_TEXTURE2D_DESC& srcDesc);
     ID3D11Texture2D* compositeCursor(ID3D11Texture2D* texture);
+    uint64_t captureTimeNs_ = 0;
     HMONITOR monitor_{};
     RECT bounds_{};
     std::wstring displayName_;
