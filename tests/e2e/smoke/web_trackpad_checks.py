@@ -7,8 +7,7 @@ import os
 from pathlib import Path
 from typing import Any
 
-from .web_checks import _desktop_status
-from .web_desktop_checks import DIRECT_TOUCH_INIT_SCRIPT
+from .web_checks import DIRECT_TOUCH_INIT_SCRIPT, _desktop_status
 from .web_harness import close_cdp_target, open_cdp_target
 
 

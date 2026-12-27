@@ -119,6 +119,32 @@ def launch_chrome(chrome_path: str, profile_dir: Path) -> tuple[subprocess.Popen
     raise TimeoutError(f"Timed out waiting for Chrome DevToolsActivePort{_tail_stderr(stderr_file)}")
 
 
+def open_cdp_target(cdp: Any) -> tuple[str, str]:
+    target_id = cdp.call("Target.createTarget", {"url": "about:blank"})["targetId"]
+    sid = cdp.call("Target.attachToTarget", {"targetId": target_id, "flatten": True})["sessionId"]
+    cdp.call("Target.activateTarget", {"targetId": target_id})
+    cdp.call("Page.enable", session_id=sid)
+    cdp.call("Runtime.enable", session_id=sid)
+    cdp.call("Network.enable", session_id=sid)
+    return target_id, sid
+
+
+def close_cdp_target(cdp: Any, target_id: str, sid: str, *, clear_touch: bool = False) -> None:
+    try:
+        cdp.call("Emulation.clearDeviceMetricsOverride", session_id=sid)
+    except Exception:
+        pass
+    if clear_touch:
+        try:
+            cdp.call("Emulation.setTouchEmulationEnabled", {"enabled": False}, session_id=sid)
+        except Exception:
+            pass
+    try:
+        cdp.call("Target.closeTarget", {"targetId": target_id})
+    except Exception:
+        pass
+
+
 def _is_extension_url(url: str | None) -> bool:
     return bool(url) and any(url.startswith(p) for p in EXTENSION_PREFIXES)
 

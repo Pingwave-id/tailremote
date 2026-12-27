@@ -517,11 +517,12 @@ test('viewport resize mid-gesture keeps pinch and cursor clamping safe', () => {
   assert.equal(h.state.buttons, 0);
 });
 
-test('mouseGain scales monotonically with frame width and speed', () => {
+test('mouseGain scales monotonically with speed and ignores frame width', () => {
   assert.equal(mouseGain(NaN, 10), 1);
-  assert.equal(mouseGain(400, 0), 1);
-  assert.equal(mouseGain(1200, 0), 1.5);
-  assert.ok(mouseGain(1200, 1.1) > mouseGain(500, 1.1));
+  assert.equal(mouseGain(1200, 0), 1);
+  assert.equal(mouseGain(1200, 0.35), 1);
+  assert.ok(Math.abs(mouseGain(1200, 1.5) - 1.6) < 1e-9);
+  assert.equal(mouseGain(400, 1.5), mouseGain(1600, 1.5));
   assert.ok(mouseGain(1200, 1.1) > mouseGain(1200, 0.3));
 });
 

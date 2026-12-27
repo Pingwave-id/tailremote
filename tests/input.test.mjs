@@ -140,19 +140,18 @@ test('softKeyboard composition defers text until compositionend and cancels clea
   assert.equal(softKeyboard.value, '\u200b');
 });
 
-test('mouseGain scales smoothly by frame width and pointer speed', () => {
+test('mouseGain scales smoothly by pointer speed and ignores frame width', () => {
   const near = (actual, expected) => assert.ok(Math.abs(actual - expected) < 1e-9, `${actual} != ${expected}`);
-  // Narrow frame, zero speed: base gain 1
+  // Below the 0.35 px/ms threshold, gain stays 1 at any frame width
   assert.equal(mouseGain(390, 0), 1);
-  assert.equal(mouseGain(400, 0), 1);
-  // Narrow frame, fast swipe: 1 + full accel 1.0 = 2
-  near(mouseGain(390, 1.1), 2);
-  // Wide frame: base gain grows with zoomT, zero speed keeps base only
-  near(mouseGain(1100, 0), 1.4375);
-  near(mouseGain(1100, 1.1), 2.2625);
-  near(mouseGain(1600, 1.1), 2.3);
-  // Mid-size frame at mid speed: smoothstep midpoint
-  near(mouseGain(775, 0.62), 1.6875);
+  assert.equal(mouseGain(1600, 0.3), 1);
+  // Fast swipe saturates at 1.6 regardless of frame width
+  near(mouseGain(390, 1.5), 1.6);
+  near(mouseGain(1600, 1.5), 1.6);
+  // Mid speed (0.925 px/ms): smoothstep midpoint -> 1.3
+  near(mouseGain(775, 0.925), 1.3);
+  // Monotonic in speed
+  assert.ok(mouseGain(800, 1.1) > mouseGain(800, 0.6));
   // Non-finite inputs: 1.0 and never NaN
   assert.equal(mouseGain(NaN, 0), 1);
   assert.equal(mouseGain(390, NaN), 1);

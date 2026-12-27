@@ -6,6 +6,41 @@ import time
 from typing import Any
 
 
+DIRECT_TOUCH_INIT_SCRIPT = """(() => {
+window.__directInputEvents = [];
+window.__directInputOpen = false;
+RTCPeerConnection.prototype.createOffer = () => new Promise(() => {});
+const origCreateDC = RTCPeerConnection.prototype.createDataChannel;
+RTCPeerConnection.prototype.createDataChannel = function (label, opts) {
+  if (label === 'input') {
+    window.__directInputOpen = true;
+    return (window.__directInputCh = {
+      label,
+      readyState: 'open',
+      bufferedAmount: 0,
+      bufferedAmountLowThreshold: 0,
+      addEventListener() {},
+      removeEventListener() {},
+      close() {},
+      send(data) {
+        const u8 = data instanceof Uint8Array
+          ? data
+          : ArrayBuffer.isView(data)
+            ? new Uint8Array(data.buffer, data.byteOffset, data.byteLength)
+            : data instanceof ArrayBuffer
+              ? new Uint8Array(data)
+              : null;
+        if (u8 && u8.length >= 1 && (u8[0] === 1 || u8[0] === 2 || u8[0] === 3 || u8[0] === 4)) {
+          window.__directInputEvents.push({ op: u8[0], button: u8.length >= 3 ? u8[2] : 0 });
+        }
+      },
+    });
+  }
+  return origCreateDC.call(this, label, opts);
+};
+})()"""
+
+
 def run_display_panel_scroll_check(
     cdp: Any,
     session_id: str,
