@@ -267,8 +267,7 @@ void registerCommonRoutes(http::Server& srv, bool isDirect, const bool& test,
                 for (const auto& peer : net.peers) {
                     if (std::find(peer.ips.begin(), peer.ips.end(), active.owner) != peer.ips.end()) {
                         if (!peer.id.empty()) item.set("peerId", peer.id);
-                        if (!peer.curAddr.empty()) item.set("networkPath", "direct");
-                        else if (!peer.relay.empty()) item.set("networkPath", "relay:" + peer.relay);
+                        if (auto np = peer.networkPathValue(); !np.empty()) item.set("networkPath", np);
                         break;
                     }
                 }
@@ -308,8 +307,9 @@ void registerCommonRoutes(http::Server& srv, bool isDirect, const bool& test,
                     }
                     if (isOnline) continue;
                     for (const auto& iface : entry.lan) {
-                        if (wol::matchesSubnet(localLans, iface.subnet, iface.ip)) {
-                            wakeable.push_back({entry.id, entry.name, entry.deviceType, iface.mac, iface.broadcast, iface.subnet, std::move(lastSeen)});
+                        if (const auto* matchedLocal = wol::findMatchingLan(localLans, iface.subnet, iface.ip)) {
+                            const std::string& bcast = !matchedLocal->broadcast.empty() ? matchedLocal->broadcast : iface.broadcast;
+                            wakeable.push_back({entry.id, entry.name, entry.deviceType, iface.mac, bcast, iface.subnet, std::move(lastSeen)});
                             break;
                         }
                     }
@@ -371,7 +371,7 @@ void registerCommonRoutes(http::Server& srv, bool isDirect, const bool& test,
                 if (!hasLocalMatch) {
                     onlinePeers = availableDesktops(peersSnap);
                 }
-                auto wr = wol::wakeInterfaces(targetInterfaces, {}, onlinePeers, deviceName());
+                auto wr = wol::wakeInterfaces(targetInterfaces, {}, onlinePeers, deviceName(), &localLans);
                 if (!wr.ok) return replyError(res, wr.error, wr.httpStatus);
                 auto out = MutJsonDoc::object();
                 out.root().set("ok", true).set("mac", wr.mac).set("via", wr.via).set("relayed", wr.relayed);
