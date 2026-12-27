@@ -284,6 +284,8 @@ export function initSession({
 
   function retire(session, pageExit = false) {
     if (!session) return;
+    const id = session.id;
+    session.id = null;
     session.stopInputRecovery?.();
     session.stopJb?.();
     session.stopPresentationWatchdog?.();
@@ -294,8 +296,8 @@ export function initSession({
       getTransfer?.()?.resetSession?.();
     }
     session.pc.close();
-    if (session.id) {
-      const path = '/api/sessions/' + encodeURIComponent(session.id);
+    if (id) {
+      const path = '/api/sessions/' + encodeURIComponent(id);
       fetch(path, { method: 'DELETE', keepalive: pageExit }).catch(() => {});
     }
   }

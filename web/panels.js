@@ -809,7 +809,7 @@ export function installPanels({
     }
     async function sample() {
       const session = getCurrent();
-      if (sampling || !session?.id || !isVisible(session)) return;
+      if (sampling || !session?.id || session.pc.connectionState !== 'connected' || !isVisible(session)) return;
       if (session !== previousSession) {
         previousSession = session;
         previousReceiver = previousSender = null;
