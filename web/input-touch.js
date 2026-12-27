@@ -797,6 +797,13 @@ export function installTouchInput({
     }[event.inputType];
     if (special && event.cancelable) {
       event.preventDefault();
+      if (special === 'Enter') {
+        if (compositionTimer) {
+          clearTimeout(compositionTimer);
+          compositionTimer = 0;
+        }
+        flushText();
+      }
       keyTap(special);
     }
   });
