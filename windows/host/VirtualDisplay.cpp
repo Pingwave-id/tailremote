@@ -476,9 +476,8 @@ bool setVirtualDisplay(int width, int height, bool hiDPI, std::string& error) {
         error = "Virtual display is disabled on this PC.";
         return false;
     }
-    int pxW = std::clamp(width * (hiDPI ? 2 : 1), 640, 5120);
-    int pxH = std::clamp(height * (hiDPI ? 2 : 1), 480, 2880);
-    // Keep even dimensions for hardware video encoders
+    int pxW = policy::virtualPixelSide(width, hiDPI, 640);
+    int pxH = policy::virtualPixelSide(height, hiDPI, 480);
     pxW &= ~1;
     pxH &= ~1;
 
@@ -630,8 +629,8 @@ int runInstallVdd(const std::vector<std::wstring>& args) {
         long w = std::wcstol(args[3].c_str(), &endW, 10);
         long h = std::wcstol(args[4].c_str(), &endH, 10);
         if (endW && endW != args[3].c_str() && endH && endH != args[4].c_str()) {
-            width = std::clamp(static_cast<int>(w), 640, 5120);
-            height = std::clamp(static_cast<int>(h), 480, 2880);
+            width = policy::virtualPixelSide(static_cast<int>(w), false, 640);
+            height = policy::virtualPixelSide(static_cast<int>(h), false, 480);
         }
     }
 
