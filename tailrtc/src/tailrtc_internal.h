@@ -10,6 +10,11 @@
 
 #include "tailrtc_platform.h"
 
+static inline uint16_t tailrtc_rd_be16(const uint8_t *p)
+{
+    return (uint16_t)(((uint16_t)p[0] << 8) | (uint16_t)p[1]);
+}
+
 /* ---- Slab ring buffer (zero malloc on hot RTP send path) ---- */
 #define TAILRTC_SLAB_SLOTS 2048u
 #define TAILRTC_SLAB_MASK  (TAILRTC_SLAB_SLOTS - 1u)
