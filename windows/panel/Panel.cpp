@@ -10,8 +10,8 @@ std::vector<Control> controls(FirstPeer);
 int hovered = 0, pressedControl = 0, focused = 0;
 int pressedPeerRelay = -1;
 int pressedPeerName = -1;
-static int hoveredPeerName = -1;
-std::wstring copiedPeerDns;
+int hoveredPeerName = -1;
+std::wstring copiedPeerUrl;
 bool keyboardFocus = false;
 float tabAnim = 0;
 HWND tooltipHwnd = nullptr;
@@ -74,12 +74,17 @@ static int hitPeerName(POINT pt) {
     return -1;
 }
 
-static void syncPeerNameTooltip(int idx) {
+static void syncPeerNameHover(int idx) {
+    if (idx != hoveredPeerName) {
+        hoveredPeerName = idx;
+        InvalidateRect(window, nullptr, FALSE);
+    } else if (idx < 0) {
+        return;
+    }
+    if (!copiedPeerUrl.empty() && (idx < 0 || peers[idx].url != copiedPeerUrl))
+        copiedPeerUrl.clear();
     if (!tooltipHwnd)
         return;
-    if (idx == hoveredPeerName && idx < 0)
-        return;
-    hoveredPeerName = idx;
     TOOLINFOW tool{sizeof tool};
     tool.hwnd = window;
     tool.uId = kPeerNameTooltipId;
@@ -136,12 +141,12 @@ void refreshPeerPointerState() {
     RECT client{};
     if (GetCursorPos(&pt) && ScreenToClient(window, &pt) && GetClientRect(window, &client) && PtInRect(&client, pt)) {
         hovered = hitControl(pt);
-        syncPeerNameTooltip(hitPeerName(pt));
-        bool wantHand = hitPeerRelay(pt) >= 0 || hitPeerName(pt) >= 0 || hovered == TsGetTailscale;
+        syncPeerNameHover(hitPeerName(pt));
+        bool wantHand = hitPeerRelay(pt) >= 0 || hoveredPeerName >= 0 || hovered == TsGetTailscale;
         SetCursor(LoadCursorW(nullptr, wantHand ? IDC_HAND : IDC_ARROW));
     } else {
         hovered = 0;
-        syncPeerNameTooltip(-1);
+        syncPeerNameHover(-1);
     }
     if (hovered != prevHovered)
         InvalidateRect(window, nullptr, FALSE);
@@ -237,7 +242,7 @@ static LRESULT onLeftButtonUp(HWND w, LPARAM b) {
         if (nameIdx == hitPeerName(pt) && size_t(nameIdx) < peers.size() &&
             peers[nameIdx].available && !peers[nameIdx].url.empty()) {
             copyTextToClipboard(peers[nameIdx].url);
-            copiedPeerDns = peers[nameIdx].dns;
+            copiedPeerUrl = peers[nameIdx].url;
             SetTimer(w, 11, 1500, nullptr);
             invalidateControl(FirstPeer + nameIdx);
         }
@@ -288,7 +293,8 @@ LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM a, LPARAM b) {
             hovered = id;
             InvalidateRect(w, nullptr, FALSE);
         }
-        syncPeerNameTooltip(hitPeerName(pt));
+        if (int idx = hitPeerName(pt); idx != hoveredPeerName)
+            syncPeerNameHover(idx);
         TRACKMOUSEEVENT track{sizeof track, TME_LEAVE, w};
         TrackMouseEvent(&track);
         return 0;
@@ -306,7 +312,7 @@ LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM a, LPARAM b) {
     }
     case WM_MOUSELEAVE:
         hovered = 0;
-        syncPeerNameTooltip(-1);
+        syncPeerNameHover(-1);
         InvalidateRect(w, nullptr, FALSE);
         return 0;
     case WM_LBUTTONDOWN:
@@ -338,6 +344,7 @@ LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM a, LPARAM b) {
                            std::max(0L, c.rect.bottom - px(height - kFooterH));
             }
             layout();
+            refreshPeerPointerState();
             return 0;
         }
         if (a == VK_SPACE || a == VK_RETURN) {
@@ -369,6 +376,7 @@ LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM a, LPARAM b) {
         int delta = MulDiv(GET_WHEEL_DELTA_WPARAM(a), px(48), WHEEL_DELTA);
         scrollY = std::clamp(scrollY - delta, 0, maxContentScroll());
         layout();
+        refreshPeerPointerState();
         return 0;
     }
     case WM_NCCALCSIZE: {

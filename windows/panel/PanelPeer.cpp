@@ -161,8 +161,6 @@ RECT peerRelayLinkRect(size_t index) {
         return {};
     if (!peers[index].available || peerIsControlling(peers[index]))
         return {};
-    if (!copiedPeerDns.empty() && copiedPeerDns == peers[index].dns)
-        return {};
     std::string region;
     if (!peerRelayInfo(peers[index], region))
         return {};
@@ -258,14 +256,15 @@ RECT peerNameRect(size_t index) {
     float rightEdge = hasAction ? (float(bw) - pxf(15.0f) - btnW) : (float(bw) - pxf(15.0f));
 
     float nameW = std::max(pxf(60.0f), rightEdge - pxf(72.0f));
-    float textW = std::min(measureTextWidth(peer.name, fmtPeer.Get()), nameW);
+    const float titleW = std::max(measureTextWidth(peer.name, fmtPeer.Get()), theme.peerCopyLabelWidth);
+    const float textW = std::min(titleW + pxf(2.0f), nameW);
     if (textW <= 0.0f)
         return {};
 
     RECT rc{
         c.rect.left + int(std::floor(pxf(60.0f))),
         c.rect.top + int(std::floor(pxf(8.0f))),
-        c.rect.left + int(std::ceil(pxf(60.0f) + textW + pxf(2.0f))),
+        c.rect.left + int(std::ceil(pxf(60.0f) + textW)),
         c.rect.top + int(std::ceil(pxf(30.0f))),
     };
     RECT client{};

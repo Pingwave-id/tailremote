@@ -202,8 +202,9 @@ static void drawControl(int id) {
         }
         const bool isControlling = !isOffline && !stalePeers && peerIsControlling(peer);
         const bool isViewing = !isOffline && !stalePeers && peer.viewing && !isControlling;
-        const bool isCopied = peer.available && !copiedPeerDns.empty() && copiedPeerDns == peer.dns;
+        const bool nameHot = peer.available && !peer.url.empty() && hoveredPeerName == int(index);
         const std::wstring fbKey = peerFeedbackKey(peer);
+        const bool isCopied = nameHot && copiedPeerUrl == peer.url;
         const auto fbIt = peerWakeFeedback.find(fbKey);
         const bool hasWakeFeedback = isOffline && fbIt != peerWakeFeedback.end() && GetTickCount64() < fbIt->second.expiresAt;
         auto connectLabel = hasAction ? peerActionLabel(peer) : std::wstring();
@@ -217,11 +218,9 @@ static void drawControl(int id) {
         float iconY = (float(bh) - iconSize) * 0.5f;
         drawLaptopTile(pxf(14.0f), iconY, iconSize, iconSize, pxf(9.0f), isOffline, peer.deviceType == "desktop");
         float nameW = std::max(pxf(60.0f), textRight - pxf(72.0f));
-        drawText(peer.name, fmtPeer.Get(), pxf(60.0f), pxf(8.0f), nameW, pxf(22.0f), ink);
-        if (isCopied) {
-            drawText(T(tv::i18n::Key::BtnCopied), fmtSmall.Get(),
-                     pxf(60.0f), pxf(29.0f), std::max(pxf(50.0f), textRight - pxf(72.0f)), pxf(18.0f), good);
-        } else if (hasWakeFeedback) {
+        drawText(nameHot ? T(isCopied ? tv::i18n::Key::BtnCopied : tv::i18n::Key::BtnCopyLink) : peer.name,
+                 fmtPeer.Get(), pxf(60.0f), pxf(8.0f), nameW, pxf(22.0f), isCopied ? good : ink);
+        if (hasWakeFeedback) {
             float dotR = pxf(3.0f);
             COLORREF fbColor = fbIt->second.isError ? warnOrange : good;
             auto dotBr = makeBrush(fbColor);
