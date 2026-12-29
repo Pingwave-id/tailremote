@@ -243,6 +243,34 @@ static void refill_pacer_tokens(tailrtc_t *rtc,
     }
 }
 
+static uint32_t rtp_header_ts(const uint8_t *hdr)
+{
+    return ((uint32_t)hdr[4] << 24) |
+           ((uint32_t)hdr[5] << 16) |
+           ((uint32_t)hdr[6] << 8)  |
+           (uint32_t)hdr[7];
+}
+
+static int nack_spans_video_gap(const tailrtc_t *rtc, const uint16_t *seqs, size_t count)
+{
+    const uint64_t last = atomic_load_explicit(&rtc->last_kf_req_ms, memory_order_relaxed);
+    const tailrtc_rtp_hist_entry_t *first = NULL;
+    for (size_t i = 0; i < count; i++) {
+        uint16_t seq = seqs[i];
+        const tailrtc_rtp_hist_entry_t *entry = &rtc->rtp_history[seq & TAILRTC_HISTORY_MASK];
+        if (!entry->valid || entry->seq != seq || entry->send_ms <= last) {
+            first = NULL;
+            continue;
+        }
+        if (!first || seq != (uint16_t)(seqs[i - 1] + 1u)) first = entry;
+        if ((uint16_t)(seq - first->seq) >= 3u && entry->send_ms >= first->send_ms + 120u &&
+            rtp_header_ts(first->data) != rtp_header_ts(entry->data)) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
 static void handle_nack_retransmissions(tailrtc_t *rtc,
                                         const uint16_t *seqs,
                                         size_t seq_count)
@@ -411,6 +439,9 @@ void tailrtc_handle_rtcp_packet(tailrtc_t *rtc, uint8_t *rx_buf, size_t len)
         }
         if (ev.got_nack && ev.nack_seq_count > 0) {
             tailrtc_drain_audio_ring(rtc);
+            if (ev.nack_seq_count >= 4u && nack_spans_video_gap(rtc, ev.nack_seqs, ev.nack_seq_count)) {
+                tailrtc_fire_request_keyframe(rtc);
+            }
             handle_nack_retransmissions(rtc, ev.nack_seqs, ev.nack_seq_count);
         }
         if (ev.got_twcc && ev.twcc_pkt && ev.twcc_len >= 20u) {
@@ -544,14 +575,6 @@ void tailrtc_drain_audio_ring(tailrtc_t *rtc)
         rtc->audio_bytes_sent += sent_bytes;
         tailrtc_mutex_unlock(&rtc->stats_lock);
     }
-}
-
-static uint32_t rtp_header_ts(const uint8_t *hdr)
-{
-    return ((uint32_t)hdr[4] << 24) |
-           ((uint32_t)hdr[5] << 16) |
-           ((uint32_t)hdr[6] << 8)  |
-           (uint32_t)hdr[7];
 }
 
 /* Returns:
