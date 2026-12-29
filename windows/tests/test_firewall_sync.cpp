@@ -174,6 +174,7 @@ private:
 class FakeFwRules final : public INetFwRules {
 public:
     std::vector<ComPtr<FakeFwRule>> items;
+    bool failAdd = false;
     int addCount = 0;
     int removeCount = 0;
 
@@ -205,6 +206,7 @@ public:
     }
     HRESULT STDMETHODCALLTYPE Add(INetFwRule* rule) override {
         if (!rule) return E_INVALIDARG;
+        if (failAdd) return E_ACCESSDENIED;
         ComPtr<FakeFwRule> fake(static_cast<FakeFwRule*>(rule));
         items.push_back(fake);
         ++addCount;
@@ -508,6 +510,27 @@ int main() {
         CHECK(rules->findOne(L"TailRemote (UDP)")->remoteAddresses == L"CaptivePortal,DNS4");
         CHECK(rules->findOne(L"TailRemote (TCP)")->localPorts == L"8444");
         CHECK(rules->findOne(L"TailRemote (TCP)")->remoteAddresses == L"Internet6");
+    }
+
+    // 12. Failed TCP replacement and subsequent sync preserve the original scope
+    {
+        ComPtr<FakeFwRules> rules;
+        rules.Attach(new FakeFwRules());
+        rules->items.push_back(makeRule(L"TailRemote (UDP)", kExe.c_str(), NET_FW_IP_PROTOCOL_UDP, L"*", L"*"));
+        auto tcp = makeRule(L"TailRemote (TCP)", kExe.c_str(), NET_FW_IP_PROTOCOL_TCP, L"7444", L"LocalSubnet");
+        rules->items.push_back(tcp);
+        rules->failAdd = true;
+        CHECK(!syncFirewallRules(rules.Get(), kExe, L"8444", createFakeRule, nullptr));
+        CHECK(rules->findOne(L"TailRemote (TCP)") == tcp.Get());
+        CHECK(tcp->localPorts == L"7444");
+        CHECK(tcp->remoteAddresses == L"LocalSubnet");
+
+        rules->failAdd = false;
+        CHECK(syncFirewallRules(rules.Get(), kExe, L"8444", createFakeRule, nullptr));
+        CHECK(rules->items.size() == 2);
+        auto* updated = rules->findOne(L"TailRemote (TCP)");
+        CHECK(updated && updated->localPorts == L"8444");
+        CHECK(updated && updated->remoteAddresses == L"LocalSubnet");
     }
 
     if (gFailures > 0) {

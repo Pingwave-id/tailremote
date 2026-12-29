@@ -374,6 +374,7 @@ ComPtr<INetFwRule> buildAllowRule(const wchar_t* name,
 }
 
 bool replaceAllowRule(INetFwRules* rules,
+                      const std::vector<ComPtr<INetFwRule>>& existing,
                       const wchar_t* name,
                       const std::wstring& programPath,
                       long protocol,
@@ -383,9 +384,15 @@ bool replaceAllowRule(INetFwRules* rules,
                       void* createRuleCtx) {
     auto rule = buildAllowRule(name, programPath, protocol, localPorts, remoteAddresses,
                                createRule, createRuleCtx);
-    if (!rule) return false;
-    removeRulesByName(rules, name);
-    return SUCCEEDED(rules->Add(rule.Get()));
+    if (!rule || FAILED(rules->Add(rule.Get()))) return false;
+    if (existing.empty()) return true;
+
+    Bstr legacyName(kLegacyRuleName);
+    if (!legacyName) return false;
+    for (const auto& stale : existing) {
+        if (FAILED(stale->put_Name(legacyName)) || FAILED(rules->Remove(legacyName))) return false;
+    }
+    return true;
 }
 
 } // namespace
@@ -493,9 +500,9 @@ bool syncFirewallRules(::INetFwRules* rules,
     }
 
     int udpMatches = 0;
-    int udpTotal = 0;
+    std::vector<ComPtr<INetFwRule>> udpRules;
     int tcpMatches = 0;
-    int tcpTotal = 0;
+    std::vector<ComPtr<INetFwRule>> tcpRules;
     bool udpReadError = false;
     bool tcpReadError = false;
     bool hasLegacy = false;
@@ -530,7 +537,7 @@ bool syncFirewallRules(::INetFwRules* rules,
             if (_wcsicmp(name, kLegacyRuleName) == 0) {
                 hasLegacy = true;
             } else if (_wcsicmp(name, kUdpRuleName) == 0) {
-                ++udpTotal;
+                udpRules.push_back(rule);
                 if (!collectRemoteAddressCandidate(rule.Get(), target,
                                                    NET_FW_IP_PROTOCOL_UDP,
                                                    udpCandidates)) {
@@ -540,7 +547,7 @@ bool syncFirewallRules(::INetFwRules* rules,
                     ++udpMatches;
                 }
             } else if (_wcsicmp(name, kTcpRuleName) == 0) {
-                ++tcpTotal;
+                tcpRules.push_back(rule);
                 if (!collectRemoteAddressCandidate(rule.Get(), target,
                                                    NET_FW_IP_PROTOCOL_TCP,
                                                    tcpCandidates)) {
@@ -559,26 +566,26 @@ bool syncFirewallRules(::INetFwRules* rules,
     if (hasLegacy) removeRulesByName(rules, kLegacyRuleName);
 
     bool ok = true;
-    if (udpTotal != 1 || udpMatches != 1) {
+    if (udpRules.size() != 1 || udpMatches != 1) {
         if (udpReadError) {
             ok = false;
         } else {
             const std::wstring preservedRemote =
                 selectPreservedFirewallRemoteAddresses(udpCandidates);
-            ok = replaceAllowRule(rules, kUdpRuleName, target, NET_FW_IP_PROTOCOL_UDP, L"*",
+            ok = replaceAllowRule(rules, udpRules, kUdpRuleName, target, NET_FW_IP_PROTOCOL_UDP, L"*",
                                   preservedRemote, createRule, createRuleCtx) &&
                  ok;
         }
     }
     if (tcpPortStr.empty()) {
-        if (tcpTotal > 0) removeRulesByName(rules, kTcpRuleName);
-    } else if (tcpTotal != 1 || tcpMatches != 1) {
+        if (!tcpRules.empty()) removeRulesByName(rules, kTcpRuleName);
+    } else if (tcpRules.size() != 1 || tcpMatches != 1) {
         if (tcpReadError) {
             ok = false;
         } else {
             const std::wstring preservedRemote =
                 selectPreservedFirewallRemoteAddresses(tcpCandidates);
-            ok = replaceAllowRule(rules, kTcpRuleName, target, NET_FW_IP_PROTOCOL_TCP,
+            ok = replaceAllowRule(rules, tcpRules, kTcpRuleName, target, NET_FW_IP_PROTOCOL_TCP,
                                   std::wstring(tcpPortStr), preservedRemote, createRule,
                                   createRuleCtx) &&
                  ok;
