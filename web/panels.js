@@ -12,7 +12,6 @@ function installBarDrag(toolbar, clearHideTimer, scheduleHide, restoreStageFocus
   let offset = 0;
   let pointer = null;
   let suppressClick = false;
-  let resizeFrame = 0;
 
   function position(x) {
     offset = x;
@@ -28,20 +27,10 @@ function installBarDrag(toolbar, clearHideTimer, scheduleHide, restoreStageFocus
     const margin = Math.max(48, Math.round(width * 0.08));
     limit = Math.max(0, Math.floor((width - toolbar.offsetWidth) / 2 - margin));
     const x = pointer?.dragging ? clamp(offset) : Math.round(ratio * limit);
-    if (x === offset && !resizeFrame) return;
-    cancelAnimationFrame(resizeFrame);
-    viewer.classList.add('bar-resizing');
-    position(x);
-    resizeFrame = requestAnimationFrame(() => {
-      resizeFrame = requestAnimationFrame(() => {
-        resizeFrame = 0;
-        viewer.classList.remove('bar-resizing');
-      });
-    });
+    if (x !== offset) position(x);
   }
   new ResizeObserver(resize).observe(toolbar);
   window.addEventListener('resize', resize);
-  window.addEventListener('orientationchange', resize);
 
   function start(e) {
     if (!e.isPrimary || e.button !== 0 || pointer) return;
