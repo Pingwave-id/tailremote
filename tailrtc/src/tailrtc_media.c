@@ -327,11 +327,11 @@ static void handle_nack_retransmissions(tailrtc_t *rtc,
                      rtc->rtx_pending_count == sizeof(rtc->rtx_pending) / sizeof(uint16_t))) break;
         uint16_t orig_seq = seqs[i < seq_count ? i : i - seq_count];
         tailrtc_rtp_hist_entry_t *entry = &rtc->rtp_history[orig_seq & TAILRTC_HISTORY_MASK];
-        if ((full || pending) && entry->send_ms <= last_kf) continue;
         if (!entry->valid || entry->seq != orig_seq) {
             missing_from_history = 1;
             continue;
         }
+        if ((full || pending) && entry->send_ms <= last_kf) continue;
         if (now_ms < entry->send_ms || (now_ms - entry->send_ms) > 2000ULL) {
             missing_from_history = 1;
             continue;
@@ -872,5 +872,10 @@ int tailrtc_drain_tx_slab(tailrtc_t *rtc)
         }
     }
 
+    if (!backpressure && rtc->rtx_pending_count) {
+        double wait_us = 1.0 - rtc->pacer_tokens_bytes * 8000000.0 / pacing_bps;
+        rtc->pacer_next_wait_us = (uint64_t)clamp_f64(wait_us, 1000.0, 15000.0);
+        return 3;
+    }
     return backpressure;
 }
