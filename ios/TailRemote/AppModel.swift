@@ -81,6 +81,16 @@ final class AppModel: ObservableObject {
         activeHost = updated
     }
 
+    func updateURL(_ host: SavedHost, to urlString: String) {
+        guard let url = HostURL.normalize(urlString),
+              let index = hosts.firstIndex(where: { $0.id == host.id }) else { return }
+        hosts[index].urlString = url.absoluteString
+        if activeHost?.id == host.id {
+            activeHost?.urlString = url.absoluteString
+        }
+        saveHosts()
+    }
+
     func rename(_ host: SavedHost, to name: String) {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty,

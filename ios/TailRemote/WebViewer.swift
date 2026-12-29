@@ -6,6 +6,7 @@ import WebKit
 struct ViewerScreen: View {
     let host: SavedHost
     let onExit: () -> Void
+    let onEditURL: () -> Void
     @State private var reloadSeed = 0
     @State private var loadError: String?
     @State private var isLoading = true
@@ -59,6 +60,12 @@ struct ViewerScreen: View {
                     Text(HostURL.displayAddress(host.urlString))
                         .font(.caption.monospaced())
                         .foregroundStyle(.secondary)
+                    if message.localizedCaseInsensitiveContains("hostname") {
+                        Text("The saved address may be outdated (for example after a Tailscale rename). Edit the URL or re-scan the host QR code.")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                            .multilineTextAlignment(.center)
+                    }
                     HStack(spacing: 12) {
                         Button("Retry") {
                             loadError = nil
@@ -66,6 +73,10 @@ struct ViewerScreen: View {
                             reloadSeed += 1
                         }
                         .buttonStyle(.borderedProminent)
+                        Button("Edit URL") {
+                            onEditURL()
+                        }
+                        .buttonStyle(.bordered)
                         Button("Hosts") {
                             onExit()
                         }

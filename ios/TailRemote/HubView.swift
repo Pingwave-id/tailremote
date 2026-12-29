@@ -7,6 +7,8 @@ struct HubView: View {
     @State private var showAddHost = false
     @State private var renameTarget: SavedHost?
     @State private var renameText = ""
+    @State private var editURLTarget: SavedHost?
+    @State private var editURLText = ""
     @State private var path: [SavedHost] = []
 
     var body: some View {
@@ -42,6 +44,13 @@ struct HubView: View {
                                     Label("Rename", systemImage: "pencil")
                                 }
                                 .tint(.blue)
+                                Button {
+                                    editURLTarget = host
+                                    editURLText = host.urlString
+                                } label: {
+                                    Label("Edit URL", systemImage: "link")
+                                }
+                                .tint(.teal)
                             }
                         }
                     }
@@ -89,6 +98,21 @@ struct HubView: View {
                 AddHostView()
                     .environmentObject(model)
             }
+            .alert("Edit Host URL", isPresented: editURLPresented) {
+                TextField("URL", text: $editURLText)
+                    .keyboardType(.URL)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                Button("Save") {
+                    if let target = editURLTarget {
+                        model.updateURL(target, to: editURLText)
+                    }
+                    editURLTarget = nil
+                }
+                Button("Cancel", role: .cancel) {
+                    editURLTarget = nil
+                }
+            }
             .alert("Rename Host", isPresented: renamePresented) {
                 TextField("Name", text: $renameText)
                 Button("Save") {
@@ -102,9 +126,13 @@ struct HubView: View {
                 }
             }
             .navigationDestination(for: SavedHost.self) { host in
-                ViewerScreen(host: host) {
+                ViewerScreen(host: host, onExit: {
                     path = []
-                }
+                }, onEditURL: {
+                    editURLTarget = host
+                    editURLText = host.urlString
+                    path = []
+                })
                 .id("\(host.id.uuidString)-\(host.urlString)")
             }
             .onAppear {
@@ -128,6 +156,15 @@ struct HubView: View {
             }
         }
         .tint(.blue)
+    }
+
+    private var editURLPresented: Binding<Bool> {
+        Binding(
+            get: { editURLTarget != nil },
+            set: { presented in
+                if !presented { editURLTarget = nil }
+            }
+        )
     }
 
     private var renamePresented: Binding<Bool> {

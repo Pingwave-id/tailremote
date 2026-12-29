@@ -183,6 +183,23 @@ final class AppModelTests: XCTestCase {
     }
 
     @MainActor
+    func testUpdateURLNormalizesSyncsActiveHostAndPersists() {
+        let (defaults, suite) = makeDefaults()
+        defer { cleanup(defaults, suite) }
+        let model = AppModel(defaults: defaults)
+        XCTAssertTrue(model.connect(urlString: "https://mac.oldtailnet.ts.net:7443", name: "Mac"))
+        let host = model.hosts[0]
+
+        model.updateURL(host, to: "mac.newtailnet.ts.net")
+        XCTAssertEqual(model.hosts.first?.urlString, "https://mac.newtailnet.ts.net:7443")
+        XCTAssertEqual(model.activeHost?.urlString, "https://mac.newtailnet.ts.net:7443")
+        XCTAssertEqual(AppModel(defaults: defaults).hosts.first?.urlString, "https://mac.newtailnet.ts.net:7443")
+
+        model.updateURL(model.hosts[0], to: "ftp://mac.newtailnet.ts.net")
+        XCTAssertEqual(model.hosts.first?.urlString, "https://mac.newtailnet.ts.net:7443")
+    }
+
+    @MainActor
     func testDeepLinkConnectsToRequestedHost() {
         let (defaults, suite) = makeDefaults()
         defer { cleanup(defaults, suite) }
