@@ -3,6 +3,11 @@
 All notable changes to TailRemote are documented in this file.
 Each release section is the single source of truth for GitHub Release notes (extracted via `python3 scripts/extract-changelog.py <version>`).
 
+## v2.5.2 (2026-12-29)
+
+### Fixes
+- **iOS saved-host repair**: The iOS app gains **Edit URL** for saved hosts (swipe action in the hub list and a button on the connect-error screen, with a hint when the hostname cannot be found). Saved hosts whose `*.ts.net` name stops resolving — for example after a tailnet rename — can now be repaired in place instead of being deleted and re-added.
+
 ## v2.5.1 (2026-12-27)
 
 ### Highlights
