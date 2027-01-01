@@ -79,7 +79,7 @@ bool measure(Encoder& enc, ID3D11Texture2D* sample, const uint8_t* nv12, int fps
 
 std::unique_ptr<Encoder> selectEncoder(ID3D11Texture2D* sample, UINT vendor, VideoCodec codec, int fps, int bitrate,
                                       std::string& implementation, const std::vector<std::string>& failed,
-                                      std::string* err, H264Profile h264Profile, bool keepLocal = false) {
+                                      std::string* err, H264Profile h264Profile, bool keepLocal) {
     ComPtr<ID3D11Device> source;
     sample->GetDevice(&source);
     D3D11_TEXTURE2D_DESC desc{};
