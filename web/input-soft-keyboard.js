@@ -55,6 +55,9 @@ export function resolveSoftShortcut(value, mods) {
 
 const hangulDegradedKeys = new Set(['', 'HangulMode', 'Process', 'Unidentified', 'Alt', 'AltGraph']);
 const hangulDegradedKeyCodes = new Set([21, 18, 229]);
+export function isZenkakuHankaku(key) {
+  return key === 'Hankaku' || key === 'Zenkaku' || key === 'ZenkakuHankaku';
+}
 const imeKeyCodes = new Map([
   ['HangulMode', 'Lang1'],
   ['HanjaMode', 'Lang2'],
@@ -82,12 +85,14 @@ export function createKeyCodeResolver(held) {
 
   function resolveStaticCode(raw, event) {
     if (event.key === 'HangulMode') return 'Lang1';
+    if ((!raw || raw === 'Lang5' || raw === 'ZenkakuHankaku') && isZenkakuHankaku(event.key)) return 'Backquote';
     return raw || imeKeyCodes.get(event.key) || '';
   }
 
   function matchesResolvedEntry(raw, event, entry) {
     if (!entry) return false;
     if (raw) return true;
+    if (entry.code === 'Backquote' && isZenkakuHankaku(event.key)) return true;
     if (!hangulDegradedKeys.has(event.key || '')) return false;
     const kc = event.keyCode || 0;
     if (kc && kc !== entry.keyCode && !hangulDegradedKeyCodes.has(kc)) return false;
@@ -224,6 +229,11 @@ export function createKeyCodeResolver(held) {
       code = resolveStaticCode(raw, event);
     }
     if (code) {
+      if (resolvedCodes.size) {
+        for (const [source, resolved] of resolvedCodes) {
+          if (resolved.code === code) resolvedCodes.delete(source);
+        }
+      }
       const fallback = matchHeldShiftFallback(code);
       if (fallback) {
         unresolvedShifts.delete(fallback);

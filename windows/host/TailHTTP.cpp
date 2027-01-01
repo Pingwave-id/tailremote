@@ -1,9 +1,9 @@
 #include "TailHTTP.h"
 #include "WinFs.h"
+#include "../../shared/tailhttp_parse.h"
 #include <ws2tcpip.h>
 #include <algorithm>
 #include <array>
-#include <charconv>
 #include <thread>
 
 namespace tv::http {
@@ -25,37 +25,15 @@ View take(View& s, char delim) {
     s = i == s.npos ? View{} : s.substr(i + 1);
     return part;
 }
-bool token(View s) {
-    return !s.empty() && std::all_of(s.begin(), s.end(), [](unsigned char c) {
-        return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
-               View("!#$%&'*+-.^_`|~").find(char(c)) != View::npos;
-    });
-}
-bool field(View line, View& key, View& value) {
-    if (line.find(':') == line.npos) return false;
-    key = take(line, ':');
-    value = trim(line);
-    return token(key) && std::none_of(value.begin(), value.end(), [](unsigned char c){
-        return (c < 32 && c != '\t') || c == 127;
-    });
-}
-bool number(View text, uint64_t& n, int base) {
-    if (text.empty()) return false;
-    auto [end, ec] = std::from_chars(text.data(), text.data() + text.size(), n, base);
-    return ec == std::errc{} && end == text.data() + text.size();
-}
 bool decode(View input, std::string& out, bool query) {
-    for (size_t i = 0; i < input.size(); ++i) {
-        unsigned char c = input[i];
-        if (c == '%') {
-            uint64_t byte;
-            if (input.size()-i < 3 || !number(input.substr(i+1, 2), byte, 16)) return false;
-            c = static_cast<unsigned char>(byte);
-            i += 2;
-        } else if (query && c == '+') c = ' ';
-        if (c < 32 || c == 127) return false;
-        out += char(c);
+    out.resize(input.size() + 1);
+    size_t n = 0;
+    if (!tailhttp_percent_decode_slice(input.data(), input.size(), out.data(), out.size(),
+                                       &n, true, query, true)) {
+        out.clear();
+        return false;
     }
+    out.resize(n);
     return true;
 }
 bool writeAll(SOCKET socket, View data) {
@@ -92,20 +70,19 @@ struct Input {
     }
     int line(std::string& out, size_t& budget) {
         out.clear();
+        uint8_t sawCr = 0;
         while (refill()) {
-            auto lf = pending.find('\n');
-            auto n = lf == pending.npos ? pending.size() : lf + 1;
-            if (n > budget) return 431;
-            budget -= n;
-            out.append(pending.substr(0, n));
-            pending.remove_prefix(n);
-            if (lf != View::npos) {
-                if (!out.ends_with("\r\n")) return 400;
-                out.resize(out.size()-2);
-                return 200;
-            }
+            size_t used = 0, payLen = 0;
+            auto st = tailhttp_scan_line_chunk(
+                reinterpret_cast<const uint8_t*>(pending.data()), pending.size(),
+                &sawCr, &used, &payLen, &budget);
+            out.append(pending.data(), payLen);
+            pending.remove_prefix(used);
+            if (st == TAILHTTP_LINE_OK) return 200;
+            if (st == TAILHTTP_LINE_TOO_LONG) return 431;
+            if (st == TAILHTTP_LINE_BAD) return 400;
         }
-        return 0;
+        return out.empty() && !sawCr ? 0 : 400;
     }
     bool bytes(uint64_t count, const Sink& consume) {
         while (count) {
@@ -122,31 +99,13 @@ struct Input {
         for (;;) {
             size_t budget = headerLimit;
             if (line(s, budget) != 200) return false;
-            uint64_t n;
-            auto semi = View(s).find(';');
-            View sizePart = View(s).substr(0, semi);
-            while (!sizePart.empty() && (sizePart.back() == ' ' || sizePart.back() == '\t')) sizePart.remove_suffix(1);
-            if (!number(sizePart, n, 16)) return false;
-            if (semi != View::npos) {
-                View ext = View(s).substr(semi + 1);
-                bool inQuotes = false, escaped = false;
-                for (unsigned char c : ext) {
-                    if (c == 0 || c == '\r' || c == '\n' || (c < 0x20 && c != '\t') || c == 0x7f) return false;
-                    if (inQuotes) {
-                        if (escaped) escaped = false;
-                        else if (c == '\\') escaped = true;
-                        else if (c == '"') inQuotes = false;
-                    } else if (c == '"') {
-                        inQuotes = true;
-                    }
-                }
-                if (inQuotes) return false;
-            }
+            uint64_t n = 0;
+            if (!tailhttp_parse_chunk_line(s.data(), s.size(), &n)) return false;
             if (!n) {
-                View k, v;
+                tailhttp_hdr_line_t hl{};
                 while (line(s, budget) == 200) {
                     if (s.empty()) return true;
-                    if (!field(s, k, v)) return false;
+                    if (!tailhttp_parse_header_line(s.data(), s.size(), &hl)) return false;
                 }
                 return false;
             }
@@ -170,52 +129,37 @@ int headers(Input& in, Request& req) {
     } reset{in};
     int status = in.line(s, budget);
     if (status != 200) return status;
-    View start(s);
-    req.method = take(start, ' ');
-    auto target = take(start, ' ');
-    if (start != "HTTP/1.1" || !token(req.method) || !target.starts_with('/') ||
-        !decode(take(target, '?'), req.path, false)) return 400;
+    tailhttp_req_line_t rl{};
+    if (!tailhttp_parse_request_line(s.data(), s.size(), false, &rl)) return 400;
+    req.method.assign(s.data() + rl.method_off, rl.method_len);
+    if (!decode(View(s.data() + rl.path_off, rl.path_len), req.path, false)) return 400;
+    View target = rl.has_query ? View(s.data() + rl.query_off, rl.query_len) : View{};
     while (!target.empty()) {
         auto pair = take(target, '&');
         std::string key, value;
         if (!decode(take(pair, '='), key, true) || !decode(pair, value, true)) return 400;
         req.params.try_emplace(std::move(key), std::move(value));
     }
-    bool haveLength = false;
+    tailhttp_framing_t framing{};
     while ((status = in.line(s, budget)) == 200 && !s.empty()) {
-        View k, v;
-        if (!field(s, k, v)) return 400;
+        tailhttp_hdr_line_t hl{};
+        if (!tailhttp_parse_header_line(s.data(), s.size(), &hl)) return 400;
+        View k(s.data() + hl.name_off, hl.name_len);
+        View v(s.data() + hl.val_off, hl.val_len);
+        if (!tailhttp_framing_on_header(&framing, k.data(), k.size(), v.data(), v.size())) return 400;
         auto key = lower(k);
         if (key == "content-length") {
-            for (;;) {
-                auto comma = v.find(',');
-                uint64_t n;
-                if (!number(trim(take(v, ',')), n, 10) || (haveLength && n != req.contentLength)) return 400;
-                haveLength = true;
-                req.contentLength = n;
-                if (comma == v.npos) break;
-            }
+            req.contentLength = framing.content_length;
             req.headers[key] = std::to_string(req.contentLength);
         } else {
             auto [it, inserted] = req.headers.try_emplace(key, v);
             if (!inserted) {
-                if (key == "host" || key == "transfer-encoding") return 400;
-                it->second += ", ";
+                it->second += (key == "cookie" ? "; " : ", ");
                 it->second += v;
             }
         }
     }
-    if (status != 200) return status;
-    if (req.has_header("host")) {
-        std::string h = req.get_header_value("host");
-        if (h.empty()) return 400;
-        for (unsigned char c : h) {
-            if (c <= 0x20 || c == 0x7f || c == '/' || c == '\\' || c == '@' || c == '?' || c == '#') return 400;
-        }
-    }
-    if (req.has_header("transfer-encoding") &&
-        (haveLength || lower(req.get_header_value("transfer-encoding")) != "chunked")) return 400;
-    return 200;
+    return status;
 }
 
 bool match(View pattern, Request& r) {

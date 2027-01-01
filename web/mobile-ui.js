@@ -246,9 +246,9 @@ export function installMobileUI({
   const KB_DISMISS_DEBOUNCE_MS = 300;
   const unobstructedHeightByWidth = new Map();
   let hadVisibleKeyboard = false;
-  let fullViewportHeight = window.visualViewport?.height || window.innerHeight || 0;
-  if (window.innerWidth > 0 && fullViewportHeight > 0) {
-    unobstructedHeightByWidth.set(window.innerWidth, fullViewportHeight);
+  const initialViewportHeight = window.visualViewport?.height || window.innerHeight || 0;
+  if (window.innerWidth > 0 && initialViewportHeight > 0) {
+    unobstructedHeightByWidth.set(window.innerWidth, initialViewportHeight);
   }
   let kbOpenWidth = 0;
   let kbBaselineHeight = 0;
@@ -290,7 +290,6 @@ export function installMobileUI({
     keyBar.style.setProperty('--kb-offset', kbOffset + 'px');
     if (keyBar.hidden) {
       cancelKbDismissTimer();
-      fullViewportHeight = currentHeight;
       if (currentWidth > 0 && currentHeight > 0) {
         const prev = unobstructedHeightByWidth.get(currentWidth) || 0;
         const closing = performance.now() - kbClosedAt < 700;
@@ -324,7 +323,9 @@ export function installMobileUI({
         }
         if (currentHeight > kbBaselineHeight) {
           kbBaselineHeight = currentHeight;
-          if (currentWidth > 0) unobstructedHeightByWidth.set(currentWidth, currentHeight);
+        }
+        if (currentWidth > 0 && currentHeight > (unobstructedHeightByWidth.get(currentWidth) || 0)) {
+          unobstructedHeightByWidth.set(currentWidth, currentHeight);
         }
         if (kbMinHeight > 0 && currentHeight - kbMinHeight >= 80) {
           hadVisibleKeyboard = true;
@@ -506,7 +507,11 @@ export function installMobileUI({
     const currentHeight = window.visualViewport?.height || window.innerHeight || 0;
     kbOpenWidth = currentWidth;
     kbMinHeight = currentHeight;
-    kbBaselineHeight = unobstructedHeightByWidth.get(currentWidth) ?? (fullViewportHeight || currentHeight);
+    const known = unobstructedHeightByWidth.get(currentWidth) || 0;
+    kbBaselineHeight = Math.max(known, currentHeight);
+    if (currentWidth > 0 && currentHeight > known && performance.now() - kbClosedAt >= 700) {
+      unobstructedHeightByWidth.set(currentWidth, currentHeight);
+    }
     buildKeyBar();
     keyBar.classList.remove('minimized');
     keyBar.hidden = false;

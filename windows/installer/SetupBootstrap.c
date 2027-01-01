@@ -8,14 +8,18 @@
 #define PAYLOAD_RES_ID 201
 
 /* Minimal CRT-free memory helpers */
+#ifdef _MSC_VER
 #pragma function(memset)
+#endif
 void *memset(void *dst, int val, size_t len) {
     unsigned char *p = (unsigned char *)dst;
     while (len--) *p++ = (unsigned char)val;
     return dst;
 }
 
+#ifdef _MSC_VER
 #pragma function(memcpy)
+#endif
 void *memcpy(void *dst, const void *src, size_t len) {
     unsigned char *d = (unsigned char *)dst;
     const unsigned char *s = (const unsigned char *)src;
@@ -30,10 +34,17 @@ static size_t wlen(const wchar_t *s) {
 }
 
 static int wcat_checked(wchar_t *dst, size_t cap, const wchar_t *src) {
-    size_t d = wlen(dst);
-    size_t i = 0;
+    if (!dst || !src || cap == 0u) return 0;
+    size_t d = 0u;
+    while (d < cap && dst[d]) ++d;
+    if (d >= cap) return 0;
+    size_t start = d;
+    size_t i = 0u;
     while (src[i]) {
-        if (d + 1 >= cap) return 0;
+        if (d + 1u >= cap) {
+            dst[start] = 0;
+            return 0;
+        }
         dst[d++] = src[i++];
     }
     dst[d] = 0;
@@ -41,44 +52,73 @@ static int wcat_checked(wchar_t *dst, size_t cap, const wchar_t *src) {
 }
 
 static int wcat_quoted(wchar_t *dst, size_t cap, const wchar_t *arg) {
-    size_t d = wlen(dst);
-    if (d + 1 >= cap) return 0;
+    if (!dst || !arg || cap == 0u) return 0;
+    size_t d = 0u;
+    while (d < cap && dst[d]) ++d;
+    if (d >= cap) return 0;
+    size_t start = d;
+    if (d + 1u >= cap) return 0;
     dst[d++] = L'"';
-    for (size_t i = 0; arg[i]; ++i) {
-        size_t bs = 0;
+    for (size_t i = 0u; arg[i]; ++i) {
+        size_t bs = 0u;
         while (arg[i] == L'\\') {
             ++bs;
             ++i;
         }
         if (arg[i] == 0) {
-            for (size_t k = 0; k < bs * 2; ++k) {
-                if (d + 1 >= cap) return 0;
+            for (size_t k = 0u; k < bs; ++k) {
+                if (d + 2u >= cap) {
+                    dst[start] = 0;
+                    return 0;
+                }
+                dst[d++] = L'\\';
                 dst[d++] = L'\\';
             }
             break;
         } else if (arg[i] == L'"') {
-            for (size_t k = 0; k < bs * 2 + 1; ++k) {
-                if (d + 1 >= cap) return 0;
+            for (size_t k = 0u; k < bs; ++k) {
+                if (d + 2u >= cap) {
+                    dst[start] = 0;
+                    return 0;
+                }
+                dst[d++] = L'\\';
                 dst[d++] = L'\\';
             }
-            if (d + 1 >= cap) return 0;
+            if (d + 2u >= cap) {
+                dst[start] = 0;
+                return 0;
+            }
+            dst[d++] = L'\\';
             dst[d++] = L'"';
         } else {
-            for (size_t k = 0; k < bs; ++k) {
-                if (d + 1 >= cap) return 0;
+            for (size_t k = 0u; k < bs; ++k) {
+                if (d + 1u >= cap) {
+                    dst[start] = 0;
+                    return 0;
+                }
                 dst[d++] = L'\\';
             }
-            if (d + 1 >= cap) return 0;
+            if (d + 1u >= cap) {
+                dst[start] = 0;
+                return 0;
+            }
             dst[d++] = arg[i];
         }
     }
-    if (d + 2 >= cap) return 0;
+    if (d + 1u >= cap) {
+        dst[start] = 0;
+        return 0;
+    }
     dst[d++] = L'"';
     dst[d] = 0;
     return 1;
 }
 
 static void wappend_u64(wchar_t *dst, size_t cap, uint64_t v) {
+    if (!dst || cap == 0u) return;
+    size_t d = 0u;
+    while (d < cap && dst[d]) ++d;
+    if (d >= cap) return;
     wchar_t tmp[24];
     int n = 0;
     if (v == 0) {
@@ -89,8 +129,7 @@ static void wappend_u64(wchar_t *dst, size_t cap, uint64_t v) {
             v /= 10;
         }
     }
-    size_t d = wlen(dst);
-    while (n > 0 && d + 1 < cap) dst[d++] = tmp[--n];
+    while (n > 0 && d + 1u < cap) dst[d++] = tmp[--n];
     dst[d] = 0;
 }
 

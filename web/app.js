@@ -11,6 +11,7 @@ import { installPanels } from './panels.js';
 import {
   $,
   clearCompletedUpdateVersion,
+  clearPlaybackResume,
   completedUpdateVersion,
   hostUpdating,
   initOverlay,
@@ -19,6 +20,7 @@ import {
   resetWeakNetworkDetector,
   showAuth,
   showConnection,
+  startSlowConnectDiag,
 } from './overlay.js';
 import {
   claimTab,
@@ -42,29 +44,39 @@ import {
 function measureViewerHz() {
   return new Promise((resolve) => {
     let done = false;
+    let rafId = 0;
     const finish = (hz) => {
       if (done) return;
       done = true;
+      clearTimeout(fallback);
+      if (rafId) cancelAnimationFrame(rafId);
       resolve(hz);
     };
     const fallback = setTimeout(() => finish(60), 400);
     const deltas = [];
-    let last = 0;
+    let last = null;
+    let skipped = 0;
     const step = (now) => {
+      rafId = 0;
       if (done) return;
-      if (last) deltas.push(now - last);
+      if (last !== null) {
+        const dt = now - last;
+        if (dt > 0) {
+          if (skipped < 2) skipped++;
+          else deltas.push(dt);
+        }
+      }
       last = now;
       if (deltas.length < 14) {
-        requestAnimationFrame(step);
+        rafId = requestAnimationFrame(step);
         return;
       }
-      clearTimeout(fallback);
       deltas.sort((a, b) => a - b);
       const median = deltas[Math.floor(deltas.length / 2)];
       const hz = median > 0 ? 1000 / median : 60;
       finish(hz >= 110 ? 120 : hz >= 82 ? 90 : 60);
     };
-    requestAnimationFrame(step);
+    rafId = requestAnimationFrame(step);
   });
 }
 
@@ -97,7 +109,8 @@ function startViewer() {
   let host, display, prefs, input, panels, transfer, displaySwitcher;
   let hideTimer;
   let viewerHz = 60;
-  let viewerHzPending = true;
+  let probeInFlight = false;
+  let reprobeQueued = false;
   let selectionGeneration = 0;
 
   const getHost = () => host;
@@ -128,27 +141,91 @@ function startViewer() {
     };
   }
 
-  function applyViewerFps() {
-    const cur = getCurrent();
-    if (!cur?.id || !prefs || cur.fps === prefs.fps) return;
-    cur.fps = prefs.fps;
-    const mode = streamMode(prefs);
-    api('/api/sessions/' + encodeURIComponent(cur.id) + '/stream', 'POST', {
-      fps: mode.fps,
-      updateBitrate: true,
-      maxBitrateMbps: mode.maxBitrateMbps,
-    }).catch(() => {});
+  let streamQueue = Promise.resolve();
+
+  function enqueueStreamUpdate(cur, run) {
+    const next = streamQueue.then(async () => {
+      if (getCurrent() !== cur) return;
+      await run();
+    });
+    streamQueue = next.catch(() => {});
+    return streamQueue;
   }
 
-  measureViewerHz().then((hz) => {
+  function applyViewerFps() {
+    const cur = getCurrent();
+    if (!cur?.id || !prefs || cur.switching) return;
+    const mode = streamMode(prefs);
+    if (cur.fps === mode.fps || cur.pendingFps === mode.fps) return;
+    const targetFps = mode.fps;
+    cur.pendingFps = targetFps;
+    enqueueStreamUpdate(cur, async () => {
+      let sentFps = targetFps;
+      try {
+        if (!cur.id || !prefs || cur.switching) return;
+        const latest = streamMode(prefs);
+        if (cur.fps === latest.fps) return;
+        sentFps = latest.fps;
+        cur.pendingFps = sentFps;
+        await api('/api/sessions/' + encodeURIComponent(cur.id) + '/stream', 'POST', {
+          fps: sentFps,
+          updateBitrate: true,
+          maxBitrateMbps: latest.maxBitrateMbps,
+        });
+        if (getCurrent() === cur && prefs && streamMode(prefs).fps === sentFps) cur.fps = sentFps;
+      } catch {} finally {
+        if (cur.pendingFps === sentFps || cur.pendingFps === targetFps) cur.pendingFps = null;
+      }
+    });
+  }
+
+  function canReprobeViewerHz() {
+    return (
+      document.visibilityState === 'visible' &&
+      Boolean(display && prefs) &&
+      !prefs.dataSaver &&
+      viewerHz < hostRefreshTier()
+    );
+  }
+
+  function applyMeasuredHz(hz) {
+    if (hz <= viewerHz) return;
     viewerHz = hz;
-    viewerHzPending = false;
-    if (display && prefs) {
-      prefs.fps = streamMode(prefs).fps;
-      refreshBadges();
+    if (!display || !prefs) return;
+    const prevFps = prefs.fps;
+    const nextFps = streamMode(prefs).fps;
+    prefs.fps = nextFps;
+    refreshBadges();
+    if (nextFps !== prevFps) {
+      save();
       applyViewerFps();
     }
-  });
+  }
+
+  function probeViewerHz(startup = false) {
+    if (!startup && !canReprobeViewerHz()) return;
+    if (probeInFlight) {
+      if (!startup) reprobeQueued = true;
+      return;
+    }
+    probeInFlight = true;
+    measureViewerHz()
+      .then(applyMeasuredHz)
+      .finally(() => {
+        probeInFlight = false;
+        if (reprobeQueued) {
+          reprobeQueued = false;
+          probeViewerHz();
+        }
+      });
+  }
+
+  function syncViewerRefresh() {
+    applyViewerFps();
+    probeViewerHz();
+  }
+
+  probeViewerHz(true);
 
   const prefKey = () => 'tailremote.display.' + display.id;
   function save() {
@@ -304,15 +381,19 @@ function startViewer() {
     $('revealBar').classList.remove('visible');
     scheduleHide(delay);
   }
+  function canCollapse() {
+    return hasPlayedFirstFrame && !toolbarPinned && !panel.open && $('connection').hidden &&
+      !$('viewer').classList.contains('bar-dragging');
+  }
   function collapse() {
     clearTimeout(hideTimer);
-    if (!hasPlayedFirstFrame || toolbarPinned || panel.open || !$('connection').hidden) return;
+    if (!canCollapse()) return;
     toolbar.classList.add('collapsed');
     $('revealBar').classList.add('visible');
   }
   function scheduleHide(delay = 2400) {
     clearTimeout(hideTimer);
-    if (!hasPlayedFirstFrame || toolbarPinned || panel.open || !$('connection').hidden) return;
+    if (!canCollapse()) return;
     const baseMs = typeof delay === 'number' ? delay : 2400;
     const waitMs = Math.max(baseMs, initialHideUntil - performance.now());
     hideTimer = setTimeout(() => {
@@ -434,39 +515,50 @@ function startViewer() {
     resetWeakNetworkDetector();
     refreshHud();
     panels?.maybePromptUpdate?.();
-    if (
+    const canSeamlessSwitch = () =>
       prevSession?.id &&
       current === prevSession &&
       prevSession.pc?.connectionState === 'connected' &&
       !hostUpdating &&
       prevCodec === prefs.codec &&
       !(prefs.audio && !prevSession.audio) &&
-      sameOfferMaxSize(prevSession.offerMaxSize, resolveOfferMaxSize(touchViewer, display, Boolean(prefs.dataSaver)))
-    ) {
+      sameOfferMaxSize(prevSession.offerMaxSize, resolveOfferMaxSize(touchViewer, display, Boolean(prefs.dataSaver)));
+    if (canSeamlessSwitch()) {
       try {
         while (prevSession.switching) {
           await prevSession.switching;
           if (!isSelectionCurrent(generation) || current !== prevSession) return;
         }
-        const mode = streamMode(prefs);
-        const switchReq = api('/api/sessions/' + encodeURIComponent(prevSession.id) + '/display', 'POST', {
-          displayId: display.id,
-          fps: mode.fps,
-          maxBitrateMbps: mode.maxBitrateMbps,
-          updateBitrate: true,
-          showCursor: touchViewer && prefs.touch === 'touch',
-        });
-        prevSession.switching = switchReq.catch(() => {});
-        try {
-          await switchReq;
-        } finally {
-          if (prevSession.switching) prevSession.switching = null;
-        }
+        await streamQueue;
         if (!isSelectionCurrent(generation) || current !== prevSession) return;
-        claimTab(display.id);
-        prevSession.applyAudio?.();
-        prevSession.sendRaw?.('request-keyframe');
-        return;
+        if (canSeamlessSwitch()) {
+          const mode = streamMode(prefs);
+          const switchReq = api('/api/sessions/' + encodeURIComponent(prevSession.id) + '/display', 'POST', {
+            displayId: display.id,
+            fps: mode.fps,
+            maxBitrateMbps: mode.maxBitrateMbps,
+            updateBitrate: true,
+            showCursor: touchViewer && prefs.touch === 'touch',
+          });
+          prevSession.switching = switchReq.catch(() => {});
+          try {
+            await switchReq;
+          } finally {
+            if (prevSession.switching) prevSession.switching = null;
+          }
+          if (!isSelectionCurrent(generation) || current !== prevSession) return;
+          prevSession.fps = mode.fps;
+          applyViewerFps();
+          refreshHud();
+          claimTab(display.id);
+          if (clearPlaybackResume?.() || prevSession.isPlaybackBlocked?.()) {
+            showConnection(host?.name ? t('conn.connectingTo', { name: host.name }) : t('conn.connecting'), false);
+            startSlowConnectDiag(prevSession);
+          }
+          prevSession.applyAudio?.();
+          prevSession.sendRaw?.('request-keyframe');
+          return;
+        }
       } catch {
         if (!isSelectionCurrent(generation)) return;
       }
@@ -527,7 +619,7 @@ function startViewer() {
     load,
   });
   initSession({
-    getOfferFps: () => Math.min(hostRefreshTier(), viewerHzPending ? 120 : viewerHz),
+    getOfferFps: hostRefreshTier,
     touchViewer,
     getHost,
     getDisplay,
@@ -544,6 +636,7 @@ function startViewer() {
       }
     },
     onDisplayChange: createDisplayConfigHandler,
+    onVideoPlaying: syncViewerRefresh,
     onSessionReady: applyViewerFps,
     getInput: () => input,
     getTransfer: () => transfer,
@@ -644,6 +737,7 @@ function startViewer() {
     getCurrent,
     save,
     streamMode,
+    enqueueStreamUpdate,
     selectDisplay,
     beginSelection,
     getSelectionGeneration,
@@ -652,6 +746,7 @@ function startViewer() {
     load,
     refreshBadges,
     refreshHud,
+    onDataSaverDisabled: syncViewerRefresh,
     scheduleHide,
     clearHideTimer: () => clearTimeout(hideTimer),
     onHostUpdate: receiveHostUpdate,
@@ -691,6 +786,9 @@ function startViewer() {
   });
   window.addEventListener('pageshow', (event) => {
     if (event.persisted) load();
+  });
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') syncViewerRefresh();
   });
   onLanguageChange(() => {
     if (display) {

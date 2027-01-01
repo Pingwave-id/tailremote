@@ -420,7 +420,10 @@ test('closing settings panel delegates focus restoration and does not steal focu
     updateButton: { ...noopBtn },
     displayButton: { ...noopBtn },
     qualityButton: { ...noopBtn },
+    viewer: { style: { setProperty() {} }, classList: { add() {}, remove() {} } },
+    revealBar: { addEventListener() {} },
   };
+  globalThis.ResizeObserver = class { observe() {} disconnect() {} };
   globalThis.document = {
     body: { tagName: 'BODY' },
     documentElement: { tagName: 'HTML' },
@@ -440,7 +443,7 @@ test('closing settings panel delegates focus restoration and does not steal focu
 
   const panels = installPanels({
     panel,
-    toolbar: { contains: () => false },
+    toolbar: { contains: () => false, offsetWidth: 300, addEventListener() {} },
     zoom: {},
     touchViewer: false,
     input: { releaseAll() {} },

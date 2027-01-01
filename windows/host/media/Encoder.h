@@ -115,6 +115,7 @@ private:
     bool vbrRateControl_ = false;
     bool nvencVbr_ = false;
     bool providesSamples_ = false;
+    bool hevc_ = false;
     bool pendingNeedInput_ = false;
     bool mfStarted_ = false;
 };
@@ -123,7 +124,8 @@ std::vector<std::string> encoders(UINT vendor, VideoCodec codec = VideoCodec::H2
 std::unique_ptr<Encoder> selectEncoder(ID3D11Texture2D* sample, UINT vendor, VideoCodec codec, int fps, int bitrate,
                                       std::string& implementation, const std::vector<std::string>& failed,
                                       std::string* err = nullptr,
-                                      H264Profile h264Profile = H264Profile::Baseline);
+                                      H264Profile h264Profile = H264Profile::Baseline,
+                                      bool keepLocal = false);
 std::unique_ptr<Encoder> selectSoftwareEncoder(int width, int height, VideoCodec codec, int fps, int bitrate,
                                                std::string& implementation, const std::vector<std::string>& failed,
                                                std::string* err = nullptr,

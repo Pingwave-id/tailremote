@@ -243,9 +243,38 @@ static void refill_pacer_tokens(tailrtc_t *rtc,
     }
 }
 
+static uint32_t rtp_header_ts(const uint8_t *hdr)
+{
+    return ((uint32_t)hdr[4] << 24) |
+           ((uint32_t)hdr[5] << 16) |
+           ((uint32_t)hdr[6] << 8)  |
+           (uint32_t)hdr[7];
+}
+
+static int nack_spans_video_gap(const tailrtc_t *rtc, const uint16_t *seqs, size_t count)
+{
+    const uint64_t last = atomic_load_explicit(&rtc->last_kf_req_ms, memory_order_relaxed);
+    const tailrtc_rtp_hist_entry_t *first = NULL;
+    for (size_t i = 0; i < count; i++) {
+        uint16_t seq = seqs[i];
+        const tailrtc_rtp_hist_entry_t *entry = &rtc->rtp_history[seq & TAILRTC_HISTORY_MASK];
+        if (!entry->valid || entry->seq != seq || entry->send_ms <= last) {
+            first = NULL;
+            continue;
+        }
+        if (!first || seq != (uint16_t)(seqs[i - 1] + 1u)) first = entry;
+        if ((uint16_t)(seq - first->seq) >= 3u && entry->send_ms >= first->send_ms + 120u &&
+            rtp_header_ts(first->data) != rtp_header_ts(entry->data)) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
 static void handle_nack_retransmissions(tailrtc_t *rtc,
                                         const uint16_t *seqs,
-                                        size_t seq_count)
+                                        size_t seq_count,
+                                        int retain)
 {
     if (rtc->offer.rtx_pt == 0 || !rtc->has_remote_addr ||
         !atomic_load_explicit(&rtc->connected, memory_order_acquire)) {
@@ -256,8 +285,7 @@ static void handle_nack_retransmissions(tailrtc_t *rtc,
         return;
     }
 
-    double max_burst_bytes = 65536.0;
-    refill_pacer_tokens(rtc, NULL, &max_burst_bytes, NULL);
+    refill_pacer_tokens(rtc, NULL, NULL, NULL);
 
     int congested = (rtc->bwe.bw_state == TAILRTC_BW_OVERUSE ||
                      rtc->bwe.rate_state == 2 ||
@@ -279,7 +307,6 @@ static void handle_nack_retransmissions(tailrtc_t *rtc,
 
     if (rtc->last_audio_send_us) {
         rtx_burst = 4096.0;
-        if (!rtc->rtx_remaining) return;
         rtx_max_pkts = rtc->rtx_remaining;
     }
     double rtx_min_tokens = -rtx_burst;
@@ -289,16 +316,21 @@ static void handle_nack_retransmissions(tailrtc_t *rtc,
     int missing_from_history = 0;
     _Alignas(4) uint8_t rtx_buf[TAILRTC_SLAB_SLOT_SIZE];
 
-    for (size_t i = 0; i < seq_count; i++) {
-        if (rtc->pacer_tokens_bytes <= rtx_min_tokens) {
-            break;
-        }
-        uint16_t orig_seq = seqs[i];
+    uint64_t last_kf = atomic_load_explicit(&rtc->last_kf_req_ms, memory_order_relaxed);
+    const int pending = seqs == rtc->rtx_pending;
+    int prioritize_new = !pending && rtc->last_audio_send_us != 0;
+    size_t end = prioritize_new ? 2 * seq_count : seq_count;
+    for (size_t i = 0; i < end; i++) {
+        int full = rtx_pkts >= rtx_max_pkts || rtc->pacer_tokens_bytes <= rtx_min_tokens;
+        if (full && (!rtc->last_audio_send_us || !retain ||
+                     rtc->rtx_pending_count == sizeof(rtc->rtx_pending) / sizeof(uint16_t))) break;
+        uint16_t orig_seq = seqs[i < seq_count ? i : i - seq_count];
         tailrtc_rtp_hist_entry_t *entry = &rtc->rtp_history[orig_seq & TAILRTC_HISTORY_MASK];
         if (!entry->valid || entry->seq != orig_seq) {
             missing_from_history = 1;
             continue;
         }
+        if ((full || pending) && entry->send_ms <= last_kf) continue;
         if (now_ms < entry->send_ms || (now_ms - entry->send_ms) > 2000ULL) {
             missing_from_history = 1;
             continue;
@@ -308,6 +340,13 @@ static void handle_nack_retransmissions(tailrtc_t *rtc,
             continue;
         }
 
+        if (full) {
+            if (entry->last_rtx_ms && now_ms - entry->last_rtx_ms < rtt_est) continue;
+            unsigned j = 0;
+            while (j < rtc->rtx_pending_count && rtc->rtx_pending[j] != orig_seq) j++;
+            if (j == rtc->rtx_pending_count) rtc->rtx_pending[rtc->rtx_pending_count++] = orig_seq;
+            continue;
+        }
         int has_twcc = (entry->twcc_offset >= 16u &&
                         (size_t)entry->twcc_offset + 2u <= entry->hdr_len);
         uint16_t cand_twcc_seq = rtc->twcc_seq;
@@ -350,9 +389,6 @@ static void handle_nack_retransmissions(tailrtc_t *rtc,
             entry->last_rtx_ms = now_ms;
             rtx_pkts++;
             rtx_bytes += (uint64_t)sent;
-            if (rtx_pkts >= rtx_max_pkts) {
-                break;
-            }
         }
     }
 
@@ -378,9 +414,10 @@ void tailrtc_handle_rtcp_packet(tailrtc_t *rtc, uint8_t *rx_buf, size_t len)
     if (urc == 0) {
         tailrtc_rtcp_events_t ev;
         tailrtc_rtcp_parse_compound(rx_buf, (size_t)rtcp_len,
-                                    rtc->video_ssrc, tailrtc_now_unix_us(),
+                                    rtc->video_ssrc, rtc->audio_ssrc, tailrtc_now_unix_us(),
                                     &rtc->fir_state, &ev);
         uint64_t now_us = tailrtc_now_us();
+        if (ev.rr_loss) rtc->red_until_us = now_us + 8000000u;
         int update_pd = 0;
         if (ev.got_rr || ev.got_pli || ev.got_fir || ev.got_nack) {
             tailrtc_mutex_lock(&rtc->stats_lock);
@@ -410,7 +447,12 @@ void tailrtc_handle_rtcp_packet(tailrtc_t *rtc, uint8_t *rx_buf, size_t len)
         }
         if (ev.got_nack && ev.nack_seq_count > 0) {
             tailrtc_drain_audio_ring(rtc);
-            handle_nack_retransmissions(rtc, ev.nack_seqs, ev.nack_seq_count);
+            int gap = ev.nack_seq_count >= 4u && nack_spans_video_gap(rtc, ev.nack_seqs, ev.nack_seq_count);
+            if (gap) {
+                rtc->rtx_pending_count = 0;
+                tailrtc_fire_request_keyframe(rtc);
+            }
+            handle_nack_retransmissions(rtc, ev.nack_seqs, ev.nack_seq_count, !gap);
         }
         if (ev.got_twcc && ev.twcc_pkt && ev.twcc_len >= 20u) {
             uint32_t new_bps = 0;
@@ -440,6 +482,41 @@ void tailrtc_handle_rtcp_packet(tailrtc_t *rtc, uint8_t *rx_buf, size_t len)
     }
 }
 
+static uint16_t build_audio_rtp(tailrtc_t *rtc, const tailrtc_audio_slot_t *slot,
+                                uint16_t pts, uint64_t now_us, uint8_t *pkt)
+{
+    uint8_t opus = (uint8_t)pts;
+    uint8_t red = (uint8_t)(pts >> 8);
+    uint32_t offset = slot->rtp_ts - rtc->prev_audio_ts;
+    uint16_t prev = rtc->prev_audio_len;
+    unsigned combined = 5u + prev + slot->len;
+    uint16_t prefix = 0;
+    pkt[0] = 0x80;
+    pkt[1] = opus;
+    tailrtc_wr_be16(pkt + 2, rtc->audio_rtp_sender.seq++);
+    tailrtc_wr_be32(pkt + 4, slot->rtp_ts);
+    tailrtc_wr_be32(pkt + 8, rtc->audio_ssrc);
+    if (red && now_us < rtc->red_until_us && prev && offset && offset < 16384u &&
+        combined <= TAILRTC_AUDIO_MAX_PAYLOAD && combined + 12u + 10u <= rtc->config.mtu) {
+        pkt[1] = red;
+        pkt[12] = 0x80u | opus;
+        pkt[13] = (uint8_t)(offset >> 6);
+        pkt[14] = (uint8_t)((offset << 2) | (prev >> 8));
+        pkt[15] = (uint8_t)prev;
+        pkt[16] = opus;
+        memcpy(pkt + 17, rtc->prev_audio, prev);
+        prefix = 5u + prev;
+    }
+    if (!rtc->audio_rtp_sender.packets_sent) pkt[1] |= 0x80u;
+    memcpy(pkt + 12 + prefix, slot->data, slot->len);
+    rtc->prev_audio_len = red && slot->len <= sizeof(rtc->prev_audio) ? slot->len : 0;
+    if (rtc->prev_audio_len) {
+        memcpy(rtc->prev_audio, slot->data, slot->len);
+        rtc->prev_audio_ts = slot->rtp_ts;
+    }
+    return prefix + slot->len;
+}
+
 /* Priority audio drain on io_thread before video pacing. */
 void tailrtc_drain_audio_ring(tailrtc_t *rtc)
 {
@@ -462,12 +539,13 @@ void tailrtc_drain_audio_ring(tailrtc_t *rtc)
         return;
     }
 
-    uint8_t apt = atomic_load_explicit(&rtc->audio_pt, memory_order_acquire);
-    if (apt == 0u) {
+    uint16_t pts = atomic_load_explicit(&rtc->audio_pts, memory_order_acquire);
+    if (!pts) {
         atomic_store_explicit(&rtc->audio_tail, head, memory_order_release);
         return;
     }
-    rtc->audio_rtp_sender.pt = apt;
+    uint64_t now_us = tailrtc_now_us();
+    if (now_us - rtc->last_audio_send_us >= 342000u) rtc->prev_audio_len = 0;
 
     _Alignas(4) uint8_t pkt[TAILRTC_AUDIO_SLOT_MAX + 32u];
     uint64_t sent_pkts = 0;
@@ -479,22 +557,7 @@ void tailrtc_drain_audio_ring(tailrtc_t *rtc)
         uint16_t pay_len = slot->len;
         uint32_t rtp_ts = slot->rtp_ts;
         if (pay_len > 0 && pay_len <= TAILRTC_AUDIO_MAX_PAYLOAD) {
-            int marker = (rtc->audio_rtp_sender.packets_sent == 0u) ? 1 : 0;
-            uint16_t seq = rtc->audio_rtp_sender.seq++;
-            pkt[0] = 0x80u; /* V=2, P=0, X=0, CC=0 */
-            pkt[1] = (uint8_t)((marker ? 0x80u : 0x00u) | (apt & 0x7Fu));
-            pkt[2] = (uint8_t)((seq >> 8) & 0xFFu);
-            pkt[3] = (uint8_t)(seq & 0xFFu);
-            pkt[4] = (uint8_t)((rtp_ts >> 24) & 0xFFu);
-            pkt[5] = (uint8_t)((rtp_ts >> 16) & 0xFFu);
-            pkt[6] = (uint8_t)((rtp_ts >> 8) & 0xFFu);
-            pkt[7] = (uint8_t)(rtp_ts & 0xFFu);
-            pkt[8] = (uint8_t)((rtc->audio_ssrc >> 24) & 0xFFu);
-            pkt[9] = (uint8_t)((rtc->audio_ssrc >> 16) & 0xFFu);
-            pkt[10] = (uint8_t)((rtc->audio_ssrc >> 8) & 0xFFu);
-            pkt[11] = (uint8_t)(rtc->audio_ssrc & 0xFFu);
-            memcpy(pkt + 12u, slot->data, pay_len);
-
+            pay_len = build_audio_rtp(rtc, slot, pts, now_us, pkt);
             int pkt_len = (int)(12u + pay_len);
             if (tailrtc_srtp_protect_rtp(srtp, pkt, &pkt_len, (int)sizeof(pkt)) == 0 && pkt_len > 0) {
                 ssize_t sent = tailrtc_sendto(rtc->sock, pkt, (size_t)pkt_len, 0,
@@ -522,14 +585,6 @@ void tailrtc_drain_audio_ring(tailrtc_t *rtc)
         rtc->audio_bytes_sent += sent_bytes;
         tailrtc_mutex_unlock(&rtc->stats_lock);
     }
-}
-
-static uint32_t rtp_header_ts(const uint8_t *hdr)
-{
-    return ((uint32_t)hdr[4] << 24) |
-           ((uint32_t)hdr[5] << 16) |
-           ((uint32_t)hdr[6] << 8)  |
-           (uint32_t)hdr[7];
 }
 
 /* Returns:
@@ -567,6 +622,7 @@ int tailrtc_drain_tx_slab(tailrtc_t *rtc)
         }
         rtc->has_protected_slot = 0;
         rtc->tx_mid_frame = 0;
+        rtc->rtx_pending_count = 0;
         atomic_store_explicit(&rtc->slab_kf_pending, 0, memory_order_release);
         atomic_store_explicit(&rtc->slab_oversized_stepdown, 0, memory_order_release);
         return 0;
@@ -575,6 +631,16 @@ int tailrtc_drain_tx_slab(tailrtc_t *rtc)
     tailrtc_srtp_t *srtp = atomic_load_explicit(&rtc->srtp, memory_order_acquire);
     if (!srtp) {
         return 0;
+    }
+
+    if (rtc->rtx_pending_count && rtc->rtx_remaining) {
+        unsigned count = rtc->rtx_pending_count;
+        rtc->rtx_pending_count = 0;
+        if (rtc->last_audio_send_us &&
+            atomic_load_explicit(&rtc->audio_enabled, memory_order_acquire) &&
+            atomic_load_explicit(&rtc->video_enabled, memory_order_acquire)) {
+            handle_nack_retransmissions(rtc, rtc->rtx_pending, count, 1);
+        }
     }
 
     /* Refill pacer token bucket. */
@@ -604,23 +670,19 @@ int tailrtc_drain_tx_slab(tailrtc_t *rtc)
                 uint64_t now_ms = tailrtc_now_ms();
                 const uint64_t stale_ms = in_overuse ? 180ULL : 250ULL;
                 if (now_ms > slot->enqueue_ms && (now_ms - slot->enqueue_ms) > stale_ms) {
-                    uint64_t dropped = 0;
-                    do {
-                        tailrtc_slab_release_read(&rtc->tx_slab, idx);
-                        rtc->has_protected_slot = 0;
-                        dropped++;
-                    } while ((slot = tailrtc_slab_peek_slot(&rtc->tx_slab, &idx)) != NULL);
+                    tailrtc_mutex_lock(&rtc->send_lock);
+                    uint32_t dropped = tailrtc_slab_used(&rtc->tx_slab);
+                    tailrtc_slab_release_read(&rtc->tx_slab, idx + dropped - 1u);
+                    atomic_store_explicit(&rtc->slab_kf_pending, 1, memory_order_release);
+                    tailrtc_mutex_unlock(&rtc->send_lock);
+                    rtc->has_protected_slot = 0;
                     rtc->tx_mid_frame = 0;
                     if (rtc->pacer_tokens_bytes < 0.0) {
                         rtc->pacer_tokens_bytes = clean_lan ? max_burst_bytes : 0.0;
                     }
                     atomic_fetch_add_explicit(&rtc->tx_slab.drops, dropped, memory_order_relaxed);
                     rtc->last_slab_flush_ms = now_ms;
-                    atomic_store_explicit(&rtc->slab_kf_pending, 1, memory_order_release);
-                    if (!slot) {
-                        break;
-                    }
-                    continue;
+                    break;
                 }
             }
             if (!clean_lan || rtc->last_audio_send_us || !rtc->tx_mid_frame) {
@@ -809,5 +871,10 @@ int tailrtc_drain_tx_slab(tailrtc_t *rtc)
         }
     }
 
+    if (!backpressure && rtc->rtx_pending_count) {
+        double wait_us = 1.0 - rtc->pacer_tokens_bytes * 8000000.0 / pacing_bps;
+        rtc->pacer_next_wait_us = (uint64_t)clamp_f64(wait_us, 1000.0, 15000.0);
+        return 3;
+    }
     return backpressure;
 }

@@ -74,6 +74,7 @@ enum ID {
     TsCopyAiBtn = 32,
     DirCopyAiBtn = 33,
     LockAfterDisconnect = 34,
+    TsGetTailscale = 35,
     StatusLabel, SectionLabel, HostLabel, HintLabel, DirectTitle, DirectSubtitle, NoInterface,
     PeersTitle, EmptyLabel, FirstPeer
 };
@@ -103,6 +104,7 @@ struct ThemeState {
     ComPtr<IDWriteFactory> dwFactory;
     ComPtr<IDWriteTextFormat> fmtRegular, fmtMedium, fmtSemiBold, fmtSmall, fmtHost, fmtPeer, fmtMono,
         fmtTabMedium, fmtTabSemiBold;
+    float peerCopyLabelWidth = 0.0f;
     ComPtr<ID2D1Bitmap> cardShadowBmp, btnGlowBmp, greenGlowBmp, compactGlowBmp;
     int shadowDpi = 0;
     bool shadowDark = false;

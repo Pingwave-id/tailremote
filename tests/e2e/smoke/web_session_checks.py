@@ -4,6 +4,7 @@ import re
 import time
 
 from .cdp import CDPClient
+from .web_autoplay_checks import run_autoplay_resume_check
 from .web_harness import Diagnostics, open_cdp_target
 
 

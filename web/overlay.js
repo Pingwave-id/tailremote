@@ -141,11 +141,14 @@ const UPDATED_VERSION_KEY = 'tailremote-updated-version';
 export let completedUpdateVersion = null;
 export let receiveHostUpdate;
 export let refreshHud;
+export let resetHud;
 export let resetWeakNetworkDetector;
 export let showConnection;
 export let clearSlowConnect;
 export let startSlowConnectDiag;
 export let showAuth;
+export let showPlaybackResume;
+export let clearPlaybackResume;
 export let setTouchCursorShape;
 export let resetRemoteCursor;
 
@@ -183,6 +186,8 @@ export function initOverlay({
   let aiCopyResetTimer = null;
   let slowConnectTimer;
   let slowConnectPoll;
+  let onPlaybackResume = null;
+  let connectionShowSeq = 0;
   let activeTouchCursorShape = 'default';
 
   completedUpdateVersion = readStorage('sessionStorage', UPDATED_VERSION_KEY);
@@ -277,9 +282,19 @@ export function initOverlay({
     weakNetSession = getCurrent() || null;
   };
 
+  let hudGeneration = 0;
+  resetHud = () => {
+    ++hudGeneration;
+    hudPrev = null;
+    hudPath = '';
+    hudPathFetchedAt = 0;
+    $('statsHudText').textContent = t('hud.connecting');
+    $('statsHudDot').className = 'hudDot';
+  };
+
   refreshHud = () => {
     clearInterval(hudTimer);
-    hudPrev = null;
+    resetHud();
     const hud = $('statsHud');
     const showHud = Boolean(getPrefs()?.hud);
     hud.hidden = !showHud;
@@ -329,11 +344,13 @@ export function initOverlay({
         const report = await session.pc.getStats();
         if (session !== getCurrent()) return;
         recordRtcStats?.(report, session.pc);
-        let videoIn, codec, pair;
+        let videoIn, codec, selectedPairId, fallbackPair;
         for (const s of report.values()) {
           if (s.type === 'inbound-rtp' && s.kind === 'video') videoIn = s;
-          if (s.type === 'candidate-pair' && s.nominated && s.state === 'succeeded') pair = s;
+          else if (s.type === 'transport' && s.selectedCandidatePairId) selectedPairId = s.selectedCandidatePairId;
+          else if (s.type === 'candidate-pair' && (s.selected || (!fallbackPair && s.nominated && s.state === 'succeeded'))) fallbackPair = s;
         }
+        const pair = (selectedPairId && report.get?.(selectedPairId)) || fallbackPair;
         if (videoIn?.codecId) codec = report.get(videoIn.codecId);
         if (!videoIn) return;
         const now = videoIn.timestamp;
@@ -446,8 +463,18 @@ export function initOverlay({
     return `Troubleshoot this issue using https://tailremote.com/SKILL.md:\nPlatform: ${platform}\nVersion: ${version}\nContext: ${ctx}\nError: ${err}\nStatus: ${status}`;
   }
 
+  const clearPlaybackResume = () => {
+    const hadResume = Boolean(onPlaybackResume) || $('connection').classList.contains('resume-needed');
+    onPlaybackResume = null;
+    $('connection').classList.remove('resume-needed');
+    $('resumeVideo').hidden = true;
+    return hadResume;
+  };
+
   showConnection = (title, failed = false, aiDiag = null) => {
     if (hostUpdating) return;
+    const seq = ++connectionShowSeq;
+    clearPlaybackResume();
     $('connectionSub').hidden = true;
     clearConnectOverlay();
     $('connection').hidden = false;
@@ -479,6 +506,30 @@ export function initOverlay({
     reveal();
   };
 
+  const showPlaybackResume = (onResume) => {
+    if (hostUpdating) return;
+    clearSlowConnect();
+    clearConnectOverlay();
+    if ($('connection').classList.contains('resume-needed') && !$('connection').hidden) {
+      onPlaybackResume = onResume;
+      return;
+    }
+    showConnection(t('conn.resumeTitle'), false);
+    onPlaybackResume = onResume;
+    $('connection').classList.add('resume-needed');
+    $('connectionSub').textContent = t('conn.resumeSub');
+    $('connectionSub').hidden = false;
+    $('resumeVideo').hidden = false;
+  };
+
+  const triggerPlaybackResume = () => {
+    const resume = onPlaybackResume;
+    if (!resume) return;
+    const host = getHost();
+    showConnection(host?.name ? t('conn.connectingTo', { name: host.name }) : t('conn.connecting'), false);
+    resume();
+  };
+
   clearSlowConnect = () => {
     clearTimeout(slowConnectTimer);
     clearInterval(slowConnectPoll);
@@ -490,8 +541,15 @@ export function initOverlay({
 
   startSlowConnectDiag = (session) => {
     clearSlowConnect();
+    const isStale = () => (
+      hostUpdating ||
+      getCurrent() !== session ||
+      $('connection').hidden ||
+      $('connection').classList.contains('failed') ||
+      Boolean(onPlaybackResume)
+    );
     const updateDiag = async () => {
-      if (hostUpdating || getCurrent() !== session || $('connection').hidden || $('connection').classList.contains('failed')) {
+      if (isStale()) {
         clearSlowConnect();
         return;
       }
@@ -500,7 +558,11 @@ export function initOverlay({
       const pkts = diag?.packetsReceived || 0;
       const decoded = diag?.framesDecoded || 0;
       const codecMime = diag?.codec || '';
-      if (hostUpdating || getCurrent() !== session || $('connection').hidden || $('connection').classList.contains('failed')) return;
+      if (isStale()) return;
+      if ((ice === 'connected' || ice === 'completed') && decoded > 0 && $('screen')?.paused && !session.isPlayInFlight?.()) {
+        session.resumeVideo?.();
+        if (isStale()) return;
+      }
       const sub = $('connectionSub');
       if (ice !== 'connected' && ice !== 'completed') {
         sub.textContent = t('conn.diagIce');
@@ -634,6 +696,8 @@ export function initOverlay({
       return;
     }
     touchCursor.style.display = '';
+    if (shape === 'col-resize') shape = 'ew-resize';
+    if (shape === 'row-resize') shape = 'ns-resize';
     const key = TOUCH_CURSORS[shape] ? shape : 'default';
     if (key === activeTouchCursorShape) return;
     activeTouchCursorShape = key;
@@ -672,6 +736,11 @@ export function initOverlay({
     }
   };
 
+  $('connection').addEventListener?.('click', (e) => {
+    if (!onPlaybackResume || e.target.closest?.('button:not(#resumeVideo), a, input, form')) return;
+    triggerPlaybackResume();
+  });
+
   $('copyForAI').onclick = async () => {
     const diag = lastAIDiag;
     if (!diag) return;
@@ -697,4 +766,24 @@ export function initOverlay({
     }
     if (getPrefs()) refreshHud();
   });
+
+  return {
+    get hostUpdating() {
+      return hostUpdating;
+    },
+    get completedUpdateVersion() {
+      return completedUpdateVersion;
+    },
+    clearCompletedUpdateVersion,
+    receiveHostUpdate,
+    refreshHud,
+    resetHud,
+    resetWeakNetworkDetector,
+    showConnection,
+    showPlaybackResume,
+    clearPlaybackResume,
+    clearSlowConnect,
+    startSlowConnectDiag,
+    showAuth,
+  };
 }

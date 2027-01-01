@@ -3,6 +3,22 @@
 All notable changes to TailRemote are documented in this file.
 Each release section is the single source of truth for GitHub Release notes (extracted via `python3 scripts/extract-changelog.py <version>`).
 
+## v2.6.0 (2027-01-02)
+
+### Highlights
+- **Selected upstream v2.6.0 adoption (Windows and web/iOS only)**: Cherry-picked upstream fixes onto this fork's structure, preserving fork customizations (own update feed, beta labels, iOS native viewer, consolidated input/encoder modules). macOS/Linux-only changes are not included; this fork targets Windows + web/iOS.
+- **Rotated displays**: DXGI desktop duplication frames rotate correctly on portrait/rotated Windows displays, including the bordered WGC tray-bridge fallback on Windows 10.
+- **HEVC reliability**: Missing SPS colour description metadata is injected into keyframes, live resolution/frame-rate changes stabilize without shader recompiles or encoder rebuilds on the same GPU, and shader views are reused on the capture hot path.
+- **TailRTC hardening**: Wire parsers tightened, audio RED framing negotiated in SDP answers, TailOpus table bounds enforced, SRTP HMAC-SHA1 computed via reusable EVP contexts, early keyframe requests when NACK spans multi-frame gaps, frame boundaries preserved when the send queue expires, and deferred retransmissions retained under audio pacing.
+- **Firewall scopes preserved**: Custom remote-address scopes on TailRemote firewall rules survive rule sync, including when adding a replacement rule fails.
+
+### Fixes
+- **Windows**: Remote unlock explains the protected install-folder requirement and turns off for unprotected Setup folders; file drops resolve the active Explorer tab folder; service install refuses unprotected paths with the correct setup stage; periodic idle background update checks removed; the app relaunches in the interactive user session after SYSTEM updates; webmanifest files served as `application/manifest+json`; copy-link feedback on Hub peer names; click-to-copy disabled on offline and wakeable peer rows.
+- **Web viewer**: Tap-to-resume prompt when the browser blocks autoplay, muted resume after play rejection, viewer refresh rate re-probed on playback and visibility changes, jitter buffer updates skipped on WebKit, long presses split into right clicks and left drags, pinch gestures skipped during audio unlock, JIS IME toggle releases send a full key tap, zoomed touch view stays steady across soft-keyboard resizes, soft-keyboard baseline height scoped to the active viewport width, zoom/frame-resize/drag cursor shapes aligned, and the top control bar can be dragged horizontally with center snap and remembered position.
+- **Bounds tightening**: Shared HTTP, transfer path, and capture-fit parsers unified; mDNS decoding, transfer leases, Wake-on-LAN, updater, installer archive extraction, and MiniQr bounds hardened.
+
+This fork adopts selected upstream v2.6.0 changes for Windows and web/iOS. TailVision, the Direct Network TLS/approval rework, binary input framing, the soft-keyboard IME composition resync batch, single-viewer clientId takeover, the user-session clipboard probe, Android HDR GPU composition, upstream host/web cleanup refactors, and macOS/Linux-only changes are not included.
+
 ## v2.5.2 (2026-12-29)
 
 ### Fixes

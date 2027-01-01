@@ -404,7 +404,6 @@ static void *io_thread_main(void *arg)
         if (pr == SOCKET_ERROR && WSAGetLastError() != WSAEINTR) {
             break;
         }
-
         if (fds[1].revents & POLLRDNORM) {
             char drain[64];
             while (recv(rtc->wake_sock, drain, sizeof(drain), 0) > 0) {
@@ -460,8 +459,8 @@ static void *io_thread_main(void *arg)
             sock_readable = (fds[0].revents & POLLIN) != 0;
         }
 #endif
+        rtc->rtx_remaining = 3u;
         if (sock_readable) {
-            rtc->rtx_remaining = 3u;
             for (;;) {
                 if (atomic_load_explicit(&rtc->stop_flag, memory_order_acquire)) {
                     break;

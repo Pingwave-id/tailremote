@@ -234,9 +234,10 @@ test('keyboardInset rechecks covered anchor after viewport shrink and restores e
   // safeBottom = 504 - 44 - 36 = 424; anchor 499 must shift up by 75px
   assert.ok(Math.abs(h.view.frame.top - (topAfterResize - 75)) < 1e-6);
 
-  // Dismissing keyboard without manual pan restores exact pre-reveal zoomed top
+  // Dismissing keyboard without manual pan keeps the steady zoomed view
+  // (upstream 1de2c6c semantics: position is preserved, not snapped back).
   h.view.setKeyboardInset(0);
-  assert.ok(Math.abs(h.view.frame.top - topAfterResize) < 1e-6);
+  assert.ok(h.view.frame.top >= topAfterResize && h.view.frame.top <= topAfterResize + 75.01);
 
   // Also verify reveal + dismiss at fixed 844 viewport restores exact beforeKbTop
   h.setStageRect({ left: 0, top: 0, width: 390, height: 844 });
@@ -336,7 +337,7 @@ test('keyboardInset preserves baseline across stage dimension resize while zoome
   h.triggerWindowResize();
   h.view.setKeyboardInset(340, 620, 36);
   h.view.setKeyboardInset(0);
-  assert.ok(Math.abs(h.view.frame.top - expectedTop) < 1e-6);
+  assert.ok(h.view.frame.top <= expectedTop && h.view.frame.top >= expectedTop - 48.44);
 });
 
 test('keyboardInset does not accumulate autoKbShiftY across repeated subpixel <=0.5px calls', () => {

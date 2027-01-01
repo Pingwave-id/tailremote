@@ -421,10 +421,12 @@ int tailrtc_sdp_generate_answer(const tailrtc_sdp_answer_params_t *params,
                 return -1;
             }
         } else if ((int)i == offer->audio_mline_idx && accept_audio) {
+            char red_fmt[8] = "";
+            if (offer->audio_red_pt) snprintf(red_fmt, sizeof(red_fmt), " %u", offer->audio_red_pt);
             char afmtp[sizeof(offer->audio_fmtp) + 48];
             format_opus_fmtp(offer->audio_fmtp, afmtp, sizeof(afmtp));
             if (append_fmt(out_buf, out_cap, &pos,
-                           "m=audio %u UDP/TLS/RTP/SAVPF %u\r\n"
+                           "m=audio %u UDP/TLS/RTP/SAVPF %u%s\r\n"
                            "c=IN %s %s\r\n"
                            "a=rtcp:%u IN %s %s\r\n"
                            "a=ice-ufrag:%s\r\n"
@@ -441,7 +443,7 @@ int tailrtc_sdp_generate_answer(const tailrtc_sdp_answer_params_t *params,
                            "a=ssrc:%u cname:tailrtc\r\n"
                            "a=ssrc:%u msid:desktop-video system-audio\r\n",
                            (unsigned)answer_port,
-                           (unsigned)offer->audio_pt,
+                           (unsigned)offer->audio_pt, red_fmt,
                            primary_addr_type,
                            primary_ip,
                            (unsigned)answer_port,
@@ -457,6 +459,12 @@ int tailrtc_sdp_generate_answer(const tailrtc_sdp_answer_params_t *params,
                            afmtp,
                            (unsigned)params->audio_ssrc,
                            (unsigned)params->audio_ssrc) != 0) {
+                return -1;
+            }
+            if (offer->audio_red_pt && append_fmt(out_buf, out_cap, &pos,
+                           "a=rtpmap:%u red/48000/2\r\na=fmtp:%u %u/%u\r\n",
+                           offer->audio_red_pt, offer->audio_red_pt,
+                           offer->audio_pt, offer->audio_pt) != 0) {
                 return -1;
             }
             if (!emitted_candidates) {

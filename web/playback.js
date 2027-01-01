@@ -65,6 +65,12 @@ export function createPlaybackController(video, { getAudio, onChange, onBlocked 
   }
 
   return {
+    onPlaying() {
+      generation += 1;
+      audioBlocked = false;
+      needsGesture = false;
+      notify();
+    },
     ensurePlaying(force = false) {
       if (!force && !video.paused && !needsGesture && (!getAudio?.() || !audioBlocked)) {
         return Promise.resolve(true);

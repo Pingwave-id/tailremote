@@ -16,6 +16,7 @@ import {
   setTouchCursorShape,
   showAuth,
   showConnection,
+  showPlaybackResume,
   startSlowConnectDiag,
 } from './overlay.js';
 import { createPresentationWatchdog } from './presentation-watchdog.js';
@@ -26,6 +27,7 @@ const AUTO_RECONNECT_MAX_MS = 120000;
 const ALLOWED_CURSOR_SHAPES = new Set([
   'default', 'none', 'text', 'pointer', 'ew-resize', 'ns-resize', 'nwse-resize',
   'nesw-resize', 'move', 'wait', 'progress', 'crosshair', 'not-allowed', 'grab', 'grabbing',
+  'zoom-in', 'zoom-out', 'context-menu', 'copy', 'alias', 'col-resize', 'row-resize',
 ]);
 
 export function codecName(name) {
@@ -194,6 +196,7 @@ export function initSession({
   refreshSound,
   scheduleHide,
   onFirstFrame,
+  onVideoPlaying,
   onDisplayChange,
   onSessionReady,
   getInput,
@@ -574,24 +577,13 @@ export function initSession({
         video.onloadeddata = null;
         markFirstFrameReady();
       };
-      const showPlaybackPrompt = () => {
-        if (current !== session || hostUpdating) return;
-        const connection = $('connection');
-        if (connection.classList.contains('failed') || !$('authForm').hidden) return;
-        clearSlowConnect();
-        connection.hidden = false;
-        connection.classList.add('blocked');
-        $('connectionTitle').textContent = t('conn.tapToStart');
-        $('connectionSub').textContent = t('conn.tapToStartSub');
-        $('connectionSub').hidden = false;
-      };
       const playback = createPlaybackController(video, {
         getAudio: () => Boolean(getPrefs()?.audio),
         onChange: ({ needsGesture }) => {
           if (current === session && !needsGesture) $('connection').classList.remove('blocked');
           refreshSound();
         },
-        onBlocked: showPlaybackPrompt,
+        onBlocked: () => showPlaybackResumePrompt(),
       });
       const ensureVideoPlaying = (force = false) => {
         if (current !== session || video.srcObject !== stream) return;
@@ -612,6 +604,20 @@ export function initSession({
         if (current !== session || video.srcObject !== stream) return;
         playback.unlock();
       };
+      const showPlaybackResumePrompt = () => {
+        clearFirstFrameWatchdog(session, false);
+        showPlaybackResume(() => {
+          if (current !== session) return;
+          ensureVideoPlaying(true);
+          startSlowConnectDiag(session);
+          scheduleFirstFrameWatchdog();
+        });
+      };
+      session.resumeVideo = ensureVideoPlaying;
+      session.isPlaybackBlocked = () => playback.needsGesture;
+      session.isPlayInFlight = () => false;
+      session.applyAudio = playback.applyAudio;
+      session.tryAutoUnmute = playback.tryAutoUnmute;
       const jb = createJitterBufferController(pc, () => current === session);
       session.stopJb = jb.stop;
       const presentationWatchdog = createPresentationWatchdog({
@@ -629,7 +635,10 @@ export function initSession({
       session.stopPresentationWatchdog = presentationWatchdog.stop;
       session.resetPresentationWatchdog = presentationWatchdog.reset;
       session.onPresentationPause = presentationWatchdog.onPause;
-      session.onPresentationPlaying = presentationWatchdog.onPlaying;
+      session.onPresentationPlaying = () => {
+        playback.onPlaying();
+        presentationWatchdog.onPlaying();
+      };
       pc.ontrack = ({ track, receiver }) => {
         if (current !== session) return;
         stream.addTrack(track);
@@ -775,7 +784,22 @@ export function initSession({
     }
   };
 
-  const unlockPlayback = () => current?.unlockPlayback?.();
+  let unlockPointer = null;
+  const unlockPlayback = (e) => {
+    if (e?.pointerType === 'touch') {
+      if (e.type === 'pointerdown') {
+        unlockPointer = e.isPrimary ? e.pointerId : null;
+        return;
+      }
+      if (e.type === 'pointerup') {
+        if (!e.isPrimary || e.pointerId !== unlockPointer) return;
+        unlockPointer = null;
+      }
+    }
+    current?.unlockPlayback?.();
+  };
+  window.addEventListener('pointerdown', (e) => { if (!e.isPrimary) unlockPointer = null; }, { capture: true, passive: true });
+  window.addEventListener('pointercancel', () => { unlockPointer = null; }, { capture: true, passive: true });
   for (const target of [stage, $('connection')]) {
     for (const type of ['pointerdown', 'pointerup', 'touchend']) {
       target.addEventListener(type, unlockPlayback, { capture: true, passive: true });
@@ -788,6 +812,7 @@ export function initSession({
   video.addEventListener('pause', () => current?.onPresentationPause?.());
 
   video.onplaying = () => {
+    onVideoPlaying?.();
     if (hostUpdating) return;
     current?.onFirstFrame?.();
     current?.onPresentationPlaying?.();

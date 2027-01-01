@@ -63,6 +63,7 @@ endif()
 
 add_library(noeh_stubs OBJECT host/NoEhStubs.cpp)
 add_library(media STATIC
+  host/focus/TextFocusProbe.cpp
   host/media/SehGuard.c
   host/media/WgcTrayBridge.cpp
   host/media/Desktop.cpp
@@ -157,7 +158,7 @@ add_library(host STATIC
   host/VirtualDisplay.cpp
   host/VirtualDisplayPackage.cpp
 )
-target_link_libraries(host PUBLIC rtc winhttp wtsapi32 wintrust version setupapi cfgmgr32 newdev windowscodecs powrprof)
+target_link_libraries(host PUBLIC rtc winhttp wtsapi32 userenv wintrust version setupapi cfgmgr32 newdev windowscodecs powrprof)
 
 add_executable(TailRemote WIN32
   host/Main.cpp
@@ -182,7 +183,7 @@ add_executable(TailRemote WIN32
 )
 tv_add_version_rc(TailRemote "TailRemote" "TailRemote" "TailRemote.exe")
 target_include_directories(TailRemote PRIVATE host panel installer ../shared)
-target_link_libraries(TailRemote PRIVATE host comctl32 d2d1 dwrite uiautomationcore userenv)
+target_link_libraries(TailRemote PRIVATE host comctl32 d2d1 dwrite uiautomationcore)
 
 add_executable(tailremote-cli host/cli/CliMain.c)
 tv_add_version_rc(tailremote-cli "TailRemote CLI" "tailremote" "tailremote.com")
@@ -311,13 +312,28 @@ if(TAILREMOTE_BUILD_TESTS)
   target_link_libraries(test_privileged_boundaries PRIVATE host)
   add_test(NAME test_privileged_boundaries COMMAND test_privileged_boundaries)
 
+  add_executable(test_firewall_sync tests/test_firewall_sync.cpp)
+  target_link_libraries(test_firewall_sync PRIVATE host)
+  add_test(NAME test_firewall_sync COMMAND test_firewall_sync)
 
   add_executable(test_wgc_seh tests/test_wgc_seh.cpp)
   target_link_libraries(test_wgc_seh PRIVATE media)
   add_test(NAME test_wgc_seh COMMAND test_wgc_seh)
 
+  add_executable(test_wgc_bridge tests/test_wgc_bridge.cpp)
+  target_link_libraries(test_wgc_bridge PRIVATE media)
+  add_test(NAME test_wgc_bridge COMMAND test_wgc_bridge)
+
+  add_executable(test_hevc_vui tests/test_hevc_vui.cpp)
+target_include_directories(test_hevc_vui PRIVATE host)
+add_test(NAME test_hevc_vui COMMAND test_hevc_vui)
+
+add_executable(test_desktop_rotation tests/test_desktop_rotation.cpp)
+  target_link_libraries(test_desktop_rotation PRIVATE media)
+  add_test(NAME test_desktop_rotation COMMAND test_desktop_rotation)
+
   if(MSVC)
-    foreach(_tv_test test_json test_i18n test_capture_fit test_software_fallback test_software_pipeline test_transfer_path test_miniqr test_tailopus test_lzma_bcj test_wake_on_lan test_direct_network test_input test_virtual_display_mode test_wheel test_tailnet_serve test_browser_select test_setup_error test_disconnect_lock test_session_bitrate test_privileged_boundaries test_wgc_seh)
+    foreach(_tv_test test_json test_i18n test_capture_fit test_software_fallback test_software_pipeline test_transfer_path test_miniqr test_tailopus test_lzma_bcj test_wake_on_lan test_direct_network test_input test_virtual_display_mode test_wheel test_tailnet_serve test_browser_select test_setup_error test_disconnect_lock test_session_bitrate test_privileged_boundaries test_wgc_seh test_wgc_bridge test_desktop_rotation test_hevc_vui test_firewall_sync)
       target_compile_options(${_tv_test} PRIVATE /utf-8)
     endforeach()
   endif()

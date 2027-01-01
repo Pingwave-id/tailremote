@@ -1,6 +1,4 @@
-#include "tailrtc_internal.h"
-
-#include <string.h>
+#include "wire/slab.h"
 
 void tailrtc_slab_init(tailrtc_slab_t *slab)
 {
@@ -21,7 +19,7 @@ uint8_t *tailrtc_slab_acquire_write(tailrtc_slab_t *slab, uint32_t *out_idx)
         return NULL;
     }
     *out_idx = head;
-    return slab->slots[head & TAILRTC_SLAB_MASK].data;
+    return slab->slots[head % TAILRTC_SLAB_SLOTS].data;
 }
 
 void tailrtc_slab_commit_write_ex(tailrtc_slab_t *slab,
@@ -31,7 +29,7 @@ void tailrtc_slab_commit_write_ex(tailrtc_slab_t *slab,
                                   uint8_t twcc_offset,
                                   uint64_t enqueue_ms)
 {
-    tailrtc_slab_slot_t *slot = &slab->slots[idx & TAILRTC_SLAB_MASK];
+    tailrtc_slab_slot_t *slot = &slab->slots[idx % TAILRTC_SLAB_SLOTS];
     slot->len = len;
     slot->hdr_len = hdr_len;
     slot->twcc_offset = twcc_offset;
@@ -52,7 +50,7 @@ tailrtc_slab_slot_t *tailrtc_slab_peek_slot(tailrtc_slab_t *slab, uint32_t *out_
         return NULL;
     }
     *out_idx = tail;
-    return &slab->slots[tail & TAILRTC_SLAB_MASK];
+    return &slab->slots[tail % TAILRTC_SLAB_SLOTS];
 }
 
 const uint8_t *tailrtc_slab_peek_read(tailrtc_slab_t *slab, uint32_t *out_idx, uint16_t *out_len, uint64_t *out_enqueue_ms)
