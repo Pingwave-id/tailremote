@@ -45,10 +45,13 @@ int width = 520, height = 434;
 std::optional<QrCode> qr;
 
 static std::vector<int> focusOrder() {
-    std::vector<int> order{TabTailscale, TabDirect, WinMinBtn, WinCloseBtn, Copy, TsOpenConsole,
-                           TsCopyAiBtn, DirPortPill, DirToggle, DirCopyAiBtn, DirAddrCombo, DirCopyBtn, DirResetBtn,
-                           LockAfterDisconnect};
-    for (int id = FirstPeer; id < int(controls.size()); ++id) order.push_back(id);
+    std::vector<int> order{TabTailscale, TabDirect, WinMinBtn, WinCloseBtn, Copy, TsOpenConsole, TsGetTailscale,
+                           TsCopyAiBtn, DirPortPill, DirToggle, DirCopyAiBtn, DirAddrCombo, DirCopyBtn, DirResetBtn};
+    for (int id = FirstPeer; id < int(controls.size()); ++id) {
+        size_t idx = size_t(id - FirstPeer);
+        if (idx < peers.size() && peerHasAction(peers[idx]))
+            order.push_back(id);
+    }
     order.insert(order.end(), {FooterVersion, RemoteUnlock, Login});
     return order;
 }
@@ -80,7 +83,7 @@ static void syncPeerNameTooltip(int idx) {
     TOOLINFOW tool{sizeof tool};
     tool.hwnd = window;
     tool.uId = kPeerNameTooltipId;
-    if (idx >= 0 && size_t(idx) < peers.size() && !peers[idx].url.empty()) {
+    if (idx >= 0 && size_t(idx) < peers.size() && peers[idx].available && !peers[idx].url.empty()) {
         tool.rect = peerNameRect(size_t(idx));
         SendMessageW(tooltipHwnd, TTM_NEWTOOLRECTW, 0, LPARAM(&tool));
         updateTooltipText(int(kPeerNameTooltipId), peers[idx].url);
@@ -110,12 +113,38 @@ static int hitControl(POINT pt) {
         const auto &c = controls[id];
         if (!c.visible || !PtInRect(&c.rect, pt)) continue;
         if (c.scrollable && (pt.y < px(kHeaderH) || pt.y >= px(height - kFooterH))) continue;
-        if (c.scrollable && id < FirstPeer && id != LockAfterDisconnect &&
-            pt.y >= pxf(82 + currentCardH) - scrollY)
-            continue;
+        if (c.scrollable && id < FirstPeer && pt.y >= pxf(82 + currentCardH) - scrollY) continue;
+        if (id >= FirstPeer) {
+            size_t idx = size_t(id - FirstPeer);
+            if (idx >= peers.size()) continue;
+            if (!peers[idx].available) {
+                if (!peers[idx].canWake) continue;
+                RECT btnRc = peerActionButtonRect(idx);
+                if (IsRectEmpty(&btnRc) || !PtInRect(&btnRc, pt)) continue;
+            }
+        }
         return id;
     }
     return 0;
+}
+
+void refreshPeerPointerState() {
+    if (!window || !IsWindow(window))
+        return;
+    int prevHovered = hovered;
+    POINT pt{};
+    RECT client{};
+    if (GetCursorPos(&pt) && ScreenToClient(window, &pt) && GetClientRect(window, &client) && PtInRect(&client, pt)) {
+        hovered = hitControl(pt);
+        syncPeerNameTooltip(hitPeerName(pt));
+        bool wantHand = hitPeerRelay(pt) >= 0 || hitPeerName(pt) >= 0 || hovered == TsGetTailscale;
+        SetCursor(LoadCursorW(nullptr, wantHand ? IDC_HAND : IDC_ARROW));
+    } else {
+        hovered = 0;
+        syncPeerNameTooltip(-1);
+    }
+    if (hovered != prevHovered)
+        InvalidateRect(window, nullptr, FALSE);
 }
 
 static LRESULT onCreate(HWND w) {
@@ -205,7 +234,8 @@ static LRESULT onLeftButtonUp(HWND w, LPARAM b) {
         return 0;
     }
     if (nameIdx >= 0) {
-        if (nameIdx == hitPeerName(pt) && size_t(nameIdx) < peers.size() && !peers[nameIdx].url.empty()) {
+        if (nameIdx == hitPeerName(pt) && size_t(nameIdx) < peers.size() &&
+            peers[nameIdx].available && !peers[nameIdx].url.empty()) {
             copyTextToClipboard(peers[nameIdx].url);
             copiedPeerDns = peers[nameIdx].dns;
             SetTimer(w, 11, 1500, nullptr);
