@@ -784,7 +784,22 @@ export function initSession({
     }
   };
 
-  const unlockPlayback = () => current?.unlockPlayback?.();
+  let unlockPointer = null;
+  const unlockPlayback = (e) => {
+    if (e?.pointerType === 'touch') {
+      if (e.type === 'pointerdown') {
+        unlockPointer = e.isPrimary ? e.pointerId : null;
+        return;
+      }
+      if (e.type === 'pointerup') {
+        if (!e.isPrimary || e.pointerId !== unlockPointer) return;
+        unlockPointer = null;
+      }
+    }
+    current?.unlockPlayback?.();
+  };
+  window.addEventListener('pointerdown', (e) => { if (!e.isPrimary) unlockPointer = null; }, { capture: true, passive: true });
+  window.addEventListener('pointercancel', () => { unlockPointer = null; }, { capture: true, passive: true });
   for (const target of [stage, $('connection')]) {
     for (const type of ['pointerdown', 'pointerup', 'touchend']) {
       target.addEventListener(type, unlockPlayback, { capture: true, passive: true });
