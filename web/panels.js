@@ -1,8 +1,111 @@
-import { api } from './api.js';
+import { api, readStorage, writeStorage } from './api.js';
 import { displayModeControls, getDisplayModeVersion, resolveOfferMaxSize, viewerMatchTarget, windowsDisplayModes } from './display-mode.js';
 import { localizeError, t } from './i18n.js';
 
 const $ = (id) => document.getElementById(id);
+
+function installBarDrag(toolbar, clearHideTimer, scheduleHide, restoreStageFocus) {
+  const viewer = $('viewer');
+  const key = 'tailremote.barOffset';
+  let ratio = Math.max(-1, Math.min(1, Number(readStorage('localStorage', key)) || 0));
+  let limit = 0;
+  let offset = 0;
+  let pointer = null;
+  let suppressClick = false;
+  let resizeFrame = 0;
+
+  function position(x) {
+    offset = x;
+    viewer.style.setProperty('--bar-x', x + 'px');
+  }
+
+  function clamp(x) {
+    return Math.max(-limit, Math.min(limit, x));
+  }
+
+  function resize() {
+    const width = window.innerWidth;
+    const margin = Math.max(48, Math.round(width * 0.08));
+    limit = Math.max(0, Math.floor((width - toolbar.offsetWidth) / 2 - margin));
+    const x = pointer?.dragging ? clamp(offset) : Math.round(ratio * limit);
+    if (x === offset && !resizeFrame) return;
+    cancelAnimationFrame(resizeFrame);
+    viewer.classList.add('bar-resizing');
+    position(x);
+    resizeFrame = requestAnimationFrame(() => {
+      resizeFrame = requestAnimationFrame(() => {
+        resizeFrame = 0;
+        viewer.classList.remove('bar-resizing');
+      });
+    });
+  }
+  new ResizeObserver(resize).observe(toolbar);
+  window.addEventListener('resize', resize);
+  window.addEventListener('orientationchange', resize);
+
+  function start(e) {
+    if (!e.isPrimary || e.button !== 0 || pointer) return;
+    suppressClick = false;
+    if (!limit) return;
+    pointer = { id: e.pointerId, bar: e.currentTarget, start: e.clientX, offset };
+    pointer.bar.addEventListener('lostpointercapture', finish);
+    window.addEventListener('blur', finish);
+    window.addEventListener('pointermove', move, true);
+    window.addEventListener('pointerup', finish, true);
+    window.addEventListener('pointercancel', finish, true);
+  }
+
+  function move(e) {
+    if (e.pointerId !== pointer.id) return;
+    const dx = e.clientX - pointer.start;
+    if (!pointer.dragging) {
+      if (Math.abs(dx) <= 6) return;
+      pointer.dragging = true;
+      try { pointer.bar.setPointerCapture(e.pointerId); } catch {}
+      clearHideTimer();
+      viewer.classList.add('bar-dragging');
+    }
+    const x = pointer.offset + dx;
+    position(Math.abs(x) <= 18 ? 0 : clamp(x));
+  }
+
+  function finish(e) {
+    const { id, bar, dragging } = pointer;
+    if (e.type !== 'blur' && e.pointerId !== id) return;
+    if (e.type === 'lostpointercapture' && e.target !== bar) return;
+    bar.removeEventListener('lostpointercapture', finish);
+    window.removeEventListener('blur', finish);
+    window.removeEventListener('pointermove', move, true);
+    window.removeEventListener('pointerup', finish, true);
+    window.removeEventListener('pointercancel', finish, true);
+    pointer = null;
+    if (!dragging) return;
+    try {
+      if (bar.hasPointerCapture?.(id)) bar.releasePointerCapture(id);
+    } catch {}
+    suppressClick = true;
+    if (e.type !== 'pointerup') {
+      position(Math.round(ratio * limit));
+    } else if (limit) {
+      ratio = offset / limit;
+      writeStorage('localStorage', key, String(ratio));
+    }
+    viewer.classList.remove('bar-dragging');
+    restoreStageFocus(bar);
+    if (e.pointerType === 'mouse' && bar === toolbar && toolbar.matches(':hover')) return;
+    scheduleHide();
+  }
+
+  for (const bar of [toolbar, $('revealBar')]) {
+    bar.addEventListener('pointerdown', start);
+    bar.addEventListener('click', (e) => {
+      if (!suppressClick || !e.detail) return;
+      suppressClick = false;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+    }, true);
+  }
+}
 
 export function formatNetworkPath(path) {
   if (!path) return '';
@@ -93,6 +196,7 @@ export function installPanels({
   showToast,
   restoreStageFocus,
 }) {
+  installBarDrag(toolbar, clearHideTimer, scheduleHide, restoreStageFocus);
   const content = $('panelContent');
   let activeTrigger = null;
   let statTimer = null;
