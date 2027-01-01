@@ -109,10 +109,17 @@ int testServiceDirectoryTrust() {
     const std::wstring cmdExe = fs::join(sysDir, L"cmd.exe");
     CHECK(fs::isTrustedServiceExecutable(cmdExe));
 
+    CHECK(!fs::isTrustedServiceParentPath(L"C:\\"));
+    CHECK(!fs::isTrustedServiceParentPath(L"C:\\TailRemote"));
+    CHECK(!fs::isTrustedServiceParentPath(L"C:\\MissingParent\\TailRemote"));
+    CHECK(!fs::isTrustedServiceParentPath(L"C:\\ProgramData\\TailRemote"));
+
     wchar_t pfBuf[MAX_PATH]{};
     const DWORD pfLen = GetEnvironmentVariableW(L"ProgramFiles", pfBuf, ARRAYSIZE(pfBuf));
     if (pfLen > 0 && pfLen < ARRAYSIZE(pfBuf)) {
         CHECK(fs::isTrustedServiceDirectory(std::wstring(pfBuf, pfLen)));
+        CHECK(fs::isTrustedServiceParentPath(fs::join(pfBuf, L"TailRemote")));
+        CHECK(fs::isTrustedServiceParentPath(fs::join(pfBuf, L"MissingParent\\TailRemote")));
     }
 
     const std::wstring tempRoot = fs::tempDirectory();
@@ -130,16 +137,20 @@ int testServiceDirectoryTrust() {
     LocalFree(writableSd);
     CHECK(createdWritable != FALSE);
     CHECK(!fs::isTrustedServiceDirectory(writableDir));
+    CHECK(!fs::isTrustedServiceParentPath(fs::join(writableDir, L"TailRemote")));
+    CHECK(!fs::isTrustedServiceParentPath(fs::join(writableDir, L"MissingParent\\TailRemote")));
 
     const std::wstring writableExe = fs::join(writableDir, L"fake.exe");
     HANDLE f = CreateFileW(writableExe.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr);
     CHECK(f != INVALID_HANDLE_VALUE);
     CloseHandle(f);
+    CHECK(!fs::isTrustedServiceParentPath(writableExe));
     CHECK(!fs::isTrustedServiceExecutable(writableExe));
 
     const std::wstring junctionDir = fs::join(scratch, L"trusted-junction");
     CHECK(createDirectoryJunction(junctionDir, sysDir));
     CHECK(fs::isReparsePoint(junctionDir));
+    CHECK(!fs::isTrustedServiceParentPath(junctionDir));
     CHECK(!fs::isTrustedServiceDirectory(junctionDir));
     CHECK(!fs::isTrustedServiceExecutable(fs::join(junctionDir, L"cmd.exe")));
     RemoveDirectoryW(junctionDir.c_str());
@@ -177,6 +188,11 @@ int testServiceDirectoryTrust() {
             CHECK(tf != INVALID_HANDLE_VALUE);
             CloseHandle(tf);
             CHECK(fs::isTrustedServiceExecutable(trustedExe));
+            CHECK(!fs::isTrustedServiceParentPath(trustedExe));
+            const auto link = fs::join(trustedDir, L"junction");
+            CHECK(createDirectoryJunction(link, sysDir));
+            CHECK(!fs::isTrustedServiceParentPath(link));
+            CHECK(RemoveDirectoryW(link.c_str()));
 
             const std::wstring userOwnedExe = fs::join(trustedDir, L"user-owned.exe");
             HANDLE uof = CreateFileW(userOwnedExe.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_NEW,

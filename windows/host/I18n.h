@@ -127,6 +127,7 @@ enum class Key {
     TimeHourAgoFmt,
     TimeDayAgoFmt,
     ErrRemoteUnlockFolder,
+    InstRemoteUnlockFolder,
 
     // English-only technical errors (non-English tables omit these and fall back to kEn)
     DirectStatusNoInterface,
