@@ -1,4 +1,5 @@
 #include "PanelState.h"
+#include "SetupError.h"
 #include "WinFs.h"
 
 namespace panel_ui {
@@ -364,10 +365,11 @@ LRESULT handlePanelAppMessage(HWND w, UINT msg, WPARAM a, LPARAM b) {
         model.remoteUnlock = serviceInstalled();
         render();
         if (err != 0 && err != ERROR_CANCELLED) {
-            MessageBoxW(window,
-                        T(enabling ? tv::i18n::Key::ErrEnableRemoteUnlock : tv::i18n::Key::ErrDisableRemoteUnlock)
-                            .c_str(),
-                        T(tv::i18n::Key::AppTitle).c_str(), MB_ICONWARNING);
+            using tv::i18n::Key;
+            auto key = enabling ? Key::ErrEnableRemoteUnlock : Key::ErrDisableRemoteUnlock;
+            if (enabling && tv::isPackedSetupError(err) && tv::unpackSetupStage(err) == tv::SetupStage::InvalidInstallDir)
+                key = Key::ErrRemoteUnlockFolder;
+            MessageBoxW(window, T(key).c_str(), T(Key::AppTitle).c_str(), MB_ICONWARNING);
         }
         refresh();
         return 0;
