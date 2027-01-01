@@ -312,11 +312,11 @@ export function installInput({ stage, zoom, touchViewer, touchCursor, softKeyboa
   }
   function toggleModifier(code) {
     if (!modifierBits[code]) return;
-    resetSoftKeyboardBuffer({ flushComposition: !latched.has(code) && Boolean(modifierBits[code] & 14) });
-    if (latched.has(code)) {
-      latched.delete(code);
-      if (!held.has(code)) key('up', code, 0);
-    } else {
+    const wasLatched = latched.has(code);
+    resetSoftKeyboardBuffer({ flushComposition: !wasLatched && Boolean(modifierBits[code] & 14) });
+    if (wasLatched) {
+      if (latched.delete(code) && !held.has(code)) key('up', code, 0);
+    } else if (!latched.has(code)) {
       latched.add(code);
       key('down', code, 0);
     }

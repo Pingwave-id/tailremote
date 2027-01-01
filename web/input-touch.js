@@ -924,6 +924,7 @@ export function installTouchInput({
     compositionCancelled = false;
   });
   softKeyboard.addEventListener('compositionstart', () => {
+    if (compositionTimer) flushText();
     composing = true;
     compositionCancelled = false;
   });
