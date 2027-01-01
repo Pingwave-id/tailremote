@@ -115,6 +115,7 @@ private:
     bool vbrRateControl_ = false;
     bool nvencVbr_ = false;
     bool providesSamples_ = false;
+    bool hevc_ = false;
     bool pendingNeedInput_ = false;
     bool mfStarted_ = false;
 };

@@ -1,4 +1,5 @@
 #include "Encoder.h"
+#include "hevc/HevcVuiPatcher.h"
 #include <codecapi.h>
 #include <d3d10.h>
 #include <d3d11.h>
@@ -317,6 +318,7 @@ bool Encoder::open(ID3D11Device* device, const std::string& backend, int w, int 
     }
     if (FAILED(hr)) return requireHr(hr, ("SetOutputType [" + friendlyName_ + "]").c_str(), err);
     configuredOutType_ = outType;
+    hevc_ = hevc;
 
     ComPtr<IMFMediaType> inType;
     if (!requireHr(MFCreateMediaType(&inType), "Create input media type", err) ||
@@ -509,7 +511,15 @@ bool Encoder::drainOutput(const Packet& callback, std::string* err) {
     UINT32 cleanPoint = 0;
     sample->GetUINT32(MFSampleExtension_CleanPoint, &cleanPoint);
 
-    callback(EncodedPacket{ptr, curLen, outPts, cleanPoint != 0});
+    EncodedPacket packet{ptr, curLen, outPts, cleanPoint != 0};
+    if (packet.key && hevc_) {
+        const auto patched = hevc::patchColour({ptr, curLen}, false);
+        if (!patched.empty()) {
+            packet.data = patched.data();
+            packet.size = patched.size();
+        }
+    }
+    callback(packet);
     contig->Unlock();
     return true;
 }
