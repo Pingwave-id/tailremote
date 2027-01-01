@@ -354,7 +354,8 @@ ID3D11Texture2D* Desktop::tonemapToBgra(ID3D11Texture2D* texture, const D3D11_TE
         return nullptr;
     }
     ComPtr<ID3D11ShaderResourceView> transientSrv;
-    ID3D11ShaderResourceView* srv = resolveSourceSrv(texture, srcDesc, nullptr, &transientSrv);
+    const bool owned = texture == lastFrame_.Get() || texture == capturedFrame_.Get();
+    ID3D11ShaderResourceView* srv = resolveSourceSrv(texture, srcDesc, nullptr, owned ? nullptr : &transientSrv);
     if (!srv) return nullptr;
     const DXGI_FORMAT viewFormat = resolveSrvFormat(srcDesc.Format);
     const ColorParams params{resolveColorMode(viewFormat, hdr_), sdrWhiteScale_,
@@ -392,6 +393,7 @@ ID3D11ShaderResourceView* Desktop::resolveSourceSrv(ID3D11Texture2D* texture,
         return compositedSrv_.Get();
     }
     const DXGI_FORMAT viewFormat = resolveSrvFormat(srcDesc.Format);
+    if (texture == lastFrame_.Get() && lastFrameSrv_) return lastFrameSrv_.Get();
     if (!transientOut && texture == cachedSrcTex_.Get() && viewFormat == cachedSrcFormat_ && cachedSrcSrv_) {
         return cachedSrcSrv_.Get();
     }
@@ -406,6 +408,10 @@ ID3D11ShaderResourceView* Desktop::resolveSourceSrv(ID3D11Texture2D* texture,
         }
         ComPtr<ID3D11ShaderResourceView> srv;
         if (SUCCEEDED(device_->CreateShaderResourceView(texture, descPtr, &srv))) {
+            if (texture == lastFrame_.Get()) {
+                lastFrameSrv_ = std::move(srv);
+                return lastFrameSrv_.Get();
+            }
             if (transientOut) {
                 *transientOut = std::move(srv);
                 return transientOut->Get();

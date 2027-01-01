@@ -109,6 +109,7 @@ void Desktop::resetCachedCaptureState() {
     duplication_.Reset();
     duplicationRotation_ = DXGI_MODE_ROTATION_IDENTITY;
     received_ = false;
+    lastFrameSrv_.Reset();
     lastFrame_.Reset();
     capturedFrame_.Reset();
     capturedRotation_ = DXGI_MODE_ROTATION_IDENTITY;
@@ -201,6 +202,7 @@ CaptureResult Desktop::captureFrame(unsigned timeout, bool showCursor, std::stri
         firstBridgeFrameBy_ = 0;
         nextBridgeRetryAt_ = GetTickCount64() + 2000;
         received_ = false;
+        lastFrameSrv_.Reset();
         lastFrame_.Reset();
     }
     if (graphics_) {
@@ -235,6 +237,7 @@ CaptureResult Desktop::captureFrame(unsigned timeout, bool showCursor, std::stri
                 duplication_.Reset();
                 duplicationRotation_ = DXGI_MODE_ROTATION_IDENTITY;
                 received_ = false;
+                lastFrameSrv_.Reset();
                 lastFrame_.Reset();
                 cursorEmbedded_ = false;
                 return CaptureResult::Timeout;
@@ -490,6 +493,7 @@ CaptureResult Desktop::captureFrame(unsigned timeout, bool showCursor, std::stri
         D3D11_TEXTURE2D_DESC cached{};
         lastFrame_->GetDesc(&cached);
         if (cached.Width != frameDesc.Width || cached.Height != frameDesc.Height || cached.Format != frameDesc.Format) {
+            lastFrameSrv_.Reset();
             lastFrame_.Reset();
         }
     }
@@ -501,7 +505,9 @@ CaptureResult Desktop::captureFrame(unsigned timeout, bool showCursor, std::stri
     if (lastFrame_) context_->CopyResource(lastFrame_.Get(), texture.Get());
     lastShowCursor_ = showCursor;
     DXGI_MODE_ROTATION frameRotation = duplicationRotation_;
-    ID3D11Texture2D* frame = showCursor ? compositeCursor(texture.Get(), frameRotation) : texture.Get();
+    ID3D11Texture2D* frame = showCursor
+        ? compositeCursor(lastFrame_ ? lastFrame_.Get() : texture.Get(), frameRotation)
+        : texture.Get();
     if (!convert(frame, err, frameRotation))
         return CaptureResult::Error;
     received_ = true;
