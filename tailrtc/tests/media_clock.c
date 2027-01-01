@@ -41,7 +41,7 @@ static void check_playout(tailrtc_t *rtc, unsigned max_10ms)
     CHECK(packet.count == 1);
 }
 
-static void test_clean_lan_post_idr_pacer_debt_bound(void)
+static tailrtc_t *loopback_video(void)
 {
     tailrtc_config_t cfg;
     memset(&cfg, 0, sizeof(cfg));
@@ -79,6 +79,90 @@ static void test_clean_lan_post_idr_pacer_debt_bound(void)
     atomic_store(&rtc->video_enabled, 1);
     tailrtc_rtp_sender_init(&rtc->rtp_sender, 0x11223344u, 96u, 1180u);
 
+    return rtc;
+}
+
+typedef struct {
+    tailrtc_t *rtc;
+    tailrtc_video_frame_t frame;
+    int packets;
+} frame_writer_t;
+
+#if defined(_WIN32)
+static DWORD WINAPI send_idr(void *arg)
+#else
+static void *send_idr(void *arg)
+#endif
+{
+    frame_writer_t *writer = arg;
+    writer->packets = tailrtc_send_video_frame_ex(writer->rtc, &writer->frame);
+    return 0;
+}
+
+static void test_video_expiry_frame_boundary(void)
+{
+    tailrtc_t *rtc = loopback_video();
+    static const uint8_t idr[96000] = {0, 0, 0, 1, 0x26, 0x01, 0x80};
+    tailrtc_video_frame_t frame = {.codec = TAILRTC_CODEC_H265, .data = idr, .len = 7,
+                                  .rtp_timestamp_90khz = 90000, .is_keyframe = 1};
+    CHECK(tailrtc_send_video_frame_ex(rtc, &frame) == 1);
+    uint32_t idx;
+    tailrtc_slab_slot_t *old = tailrtc_slab_peek_slot(&rtc->tx_slab, &idx);
+    CHECK(old != NULL);
+    old->enqueue_ms -= 300;
+
+    frame_writer_t writer = {.rtc = rtc, .frame = frame};
+    writer.frame.len = sizeof(idr);
+    writer.frame.rtp_timestamp_90khz += 1500;
+    const uint16_t first = rtc->rtp_sender.seq;
+#if defined(_WIN32)
+    HANDLE thread = CreateThread(NULL, 0, send_idr, &writer, 0, NULL);
+    CHECK(thread != NULL);
+#else
+    pthread_t thread;
+    CHECK(pthread_create(&thread, NULL, send_idr, &writer) == 0);
+#endif
+    uint64_t deadline = tailrtc_now_ms() + 1000;
+    while (tailrtc_slab_used(&rtc->tx_slab) < 2) CHECK(tailrtc_now_ms() < deadline);
+    rtc->bwe.target_bps = 300000u;
+    rtc->pacer_last_us = tailrtc_now_us();
+    rtc->pacer_tokens_bytes = -16384;
+    tailrtc_drain_tx_slab(rtc);
+#if defined(_WIN32)
+    CHECK(WaitForSingleObject(thread, 1000) == WAIT_OBJECT_0);
+    CloseHandle(thread);
+#else
+    CHECK(pthread_join(thread, NULL) == 0);
+#endif
+    CHECK(writer.packets > 1);
+
+    frame.rtp_timestamp_90khz += 3000;
+    CHECK(tailrtc_send_video_frame_ex(rtc, &frame) == 1);
+    int received = 0;
+    uint8_t packet[2048];
+    deadline = tailrtc_now_ms() + 1000;
+    for (;;) {
+        CHECK(tailrtc_now_ms() < deadline);
+        if (tailrtc_slab_used(&rtc->tx_slab)) {
+            rtc->pacer_tokens_bytes = 65536;
+            tailrtc_drain_tx_slab(rtc);
+        }
+        ssize_t n = tailrtc_recvfrom(rtc->sock, packet, sizeof(packet), 0, NULL, NULL);
+        if (n < 0) continue;
+        CHECK(n >= 12);
+        uint32_t stamp = tailrtc_rd_be32(packet + 4);
+        if (stamp == frame.rtp_timestamp_90khz) break;
+        CHECK(stamp == writer.frame.rtp_timestamp_90khz);
+        CHECK(tailrtc_rd_be16(packet + 2) == (uint16_t)(first + received));
+        received++;
+    }
+    CHECK(received == 0 || received == writer.packets);
+    tailrtc_destroy(rtc);
+}
+
+static void test_clean_lan_post_idr_pacer_debt_bound(void)
+{
+    tailrtc_t *rtc = loopback_video();
     const size_t idr_len = 560000u;
     uint8_t *idr = (uint8_t *)calloc(1, 4u + idr_len);
     CHECK(idr != NULL);
@@ -138,6 +222,7 @@ static void test_clean_lan_post_idr_pacer_debt_bound(void)
 void test_media_clock_contract(void)
 {
     test_clean_lan_post_idr_pacer_debt_bound();
+    test_video_expiry_frame_boundary();
 
     tailrtc_t *rtc = calloc(1, sizeof(*rtc));
     CHECK(rtc != NULL);

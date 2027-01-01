@@ -649,23 +649,19 @@ int tailrtc_drain_tx_slab(tailrtc_t *rtc)
                 uint64_t now_ms = tailrtc_now_ms();
                 const uint64_t stale_ms = in_overuse ? 180ULL : 250ULL;
                 if (now_ms > slot->enqueue_ms && (now_ms - slot->enqueue_ms) > stale_ms) {
-                    uint64_t dropped = 0;
-                    do {
-                        tailrtc_slab_release_read(&rtc->tx_slab, idx);
-                        rtc->has_protected_slot = 0;
-                        dropped++;
-                    } while ((slot = tailrtc_slab_peek_slot(&rtc->tx_slab, &idx)) != NULL);
+                    tailrtc_mutex_lock(&rtc->send_lock);
+                    uint32_t dropped = tailrtc_slab_used(&rtc->tx_slab);
+                    tailrtc_slab_release_read(&rtc->tx_slab, idx + dropped - 1u);
+                    atomic_store_explicit(&rtc->slab_kf_pending, 1, memory_order_release);
+                    tailrtc_mutex_unlock(&rtc->send_lock);
+                    rtc->has_protected_slot = 0;
                     rtc->tx_mid_frame = 0;
                     if (rtc->pacer_tokens_bytes < 0.0) {
                         rtc->pacer_tokens_bytes = clean_lan ? max_burst_bytes : 0.0;
                     }
                     atomic_fetch_add_explicit(&rtc->tx_slab.drops, dropped, memory_order_relaxed);
                     rtc->last_slab_flush_ms = now_ms;
-                    atomic_store_explicit(&rtc->slab_kf_pending, 1, memory_order_release);
-                    if (!slot) {
-                        break;
-                    }
-                    continue;
+                    break;
                 }
             }
             if (!clean_lan || rtc->last_audio_send_us || !rtc->tx_mid_frame) {
