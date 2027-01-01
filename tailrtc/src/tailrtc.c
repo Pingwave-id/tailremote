@@ -253,6 +253,7 @@ tailrtc_t *tailrtc_create(const tailrtc_config_t *config)
     atomic_init(&rtc->disconnected_notified, 0);
     atomic_init(&rtc->desired_min_bps, rtc->config.min_bitrate_bps);
     atomic_init(&rtc->desired_max_bps, rtc->config.max_bitrate_bps);
+    atomic_init(&rtc->pace_video_bursts, 0);
     atomic_init(&rtc->limits_dirty, 0);
 
     tailrtc_bwe_init(&rtc->bwe, rtc->config.min_bitrate_bps, rtc->config.max_bitrate_bps);

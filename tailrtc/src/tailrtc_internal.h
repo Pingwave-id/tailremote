@@ -537,6 +537,7 @@ struct tailrtc_s {
     /* Atomic bitrate limit updates from API thread -> I/O thread */
     _Atomic uint32_t desired_min_bps;
     _Atomic uint32_t desired_max_bps;
+    _Atomic int pace_video_bursts;
     _Atomic int limits_dirty;
 
 #if defined(_WIN32)

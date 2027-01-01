@@ -1,6 +1,7 @@
 #include "tailrtc_internal.h"
 
 #include <errno.h>
+#include <math.h>
 #include <string.h>
 
 int tailrtc_maybe_send_rtcp_sr(tailrtc_t *rtc)
@@ -147,7 +148,7 @@ void tailrtc_update_playout_delay(tailrtc_t *rtc, double rtt_ms)
 
 enum { AUDIO_VIDEO_BURST_LIMIT = 16384 };
 
-static void compute_pacer_params(const tailrtc_t *rtc,
+static int compute_pacer_params(const tailrtc_t *rtc,
                                  uint64_t now_us,
                                  double *out_pacing_bps,
                                  double *out_max_burst_bytes,
@@ -197,6 +198,28 @@ static void compute_pacer_params(const tailrtc_t *rtc,
         }
         max_debt_bytes = max_burst_bytes;
     }
+    int limited = 0;
+    if (atomic_load_explicit(&rtc->pace_video_bursts, memory_order_relaxed) && rtc->bwe.last_send_us > 0) {
+        double delivery = tailrtc_bwe_burst_bps(&rtc->bwe);
+        double cap = pacing_bps;
+        int opening = rtc->io_rtt_ms <= 0 || rtc->bwe.acked_bps <= 0;
+        int64_t feedback = rtc->bwe.last_owd_us;
+        if (rtc->bwe.sender_idle_gap_us > feedback) feedback = rtc->bwe.sender_idle_gap_us;
+        int stalled = feedback > 0 && rtc->bwe.last_send_us - feedback > 100000;
+        if (stalled) {
+            cap = fmax(pacing_floor, fmin(target_bps, rtc->bwe.acked_bps));
+        } else if (opening) {
+            cap = target_bps;
+        } else if (!clean_lan && delivery > 0 && delivery < 1.5 * rtc->bwe.max_bps) {
+            cap = fmax(pacing_floor, delivery);
+        }
+        if (cap < pacing_bps) {
+            limited = 1;
+            pacing_bps = cap;
+            max_burst_bytes = stalled ? 0 : (opening ? 1500.0 : TAILRTC_BWE_BURST_BYTES);
+            max_debt_bytes = 1500.0;
+        }
+    }
     if (out_pacing_bps) {
         *out_pacing_bps = pacing_bps;
     }
@@ -206,9 +229,10 @@ static void compute_pacer_params(const tailrtc_t *rtc,
     if (out_max_debt_bytes) {
         *out_max_debt_bytes = max_debt_bytes;
     }
+    return limited;
 }
 
-static void refill_pacer_tokens(tailrtc_t *rtc,
+static int refill_pacer_tokens(tailrtc_t *rtc,
                                 double *out_pacing_bps,
                                 double *out_max_burst_bytes,
                                 double *out_max_debt_bytes)
@@ -217,7 +241,7 @@ static void refill_pacer_tokens(tailrtc_t *rtc,
     double pacing_bps = 2500000.0;
     double max_burst_bytes = 65536.0;
     double max_debt_bytes = 16384.0;
-    compute_pacer_params(rtc, now_us, &pacing_bps, &max_burst_bytes, &max_debt_bytes);
+    int limited = compute_pacer_params(rtc, now_us, &pacing_bps, &max_burst_bytes, &max_debt_bytes);
     if (rtc->pacer_last_us == 0) {
         rtc->pacer_last_us = now_us;
         rtc->pacer_tokens_bytes = max_burst_bytes;
@@ -241,6 +265,7 @@ static void refill_pacer_tokens(tailrtc_t *rtc,
     if (out_max_debt_bytes) {
         *out_max_debt_bytes = max_debt_bytes;
     }
+    return limited;
 }
 
 static uint32_t rtp_header_ts(const uint8_t *hdr)
@@ -647,7 +672,7 @@ int tailrtc_drain_tx_slab(tailrtc_t *rtc)
     double pacing_bps = 2500000.0;
     double max_burst_bytes = 65536.0;
     double max_debt_bytes = 16384.0;
-    refill_pacer_tokens(rtc, &pacing_bps, &max_burst_bytes, &max_debt_bytes);
+    int limited = refill_pacer_tokens(rtc, &pacing_bps, &max_burst_bytes, &max_debt_bytes);
     uint64_t now_us = tailrtc_now_us();
     int in_overuse = (rtc->bwe.bw_state == TAILRTC_BW_OVERUSE || rtc->bwe.rate_state == 2);
     if (is_path_actively_impaired(rtc)) {
@@ -685,7 +710,7 @@ int tailrtc_drain_tx_slab(tailrtc_t *rtc)
                     break;
                 }
             }
-            if (!clean_lan || rtc->last_audio_send_us || !rtc->tx_mid_frame) {
+            if (limited || !clean_lan || rtc->last_audio_send_us || !rtc->tx_mid_frame) {
                 double deficit_bytes = -rtc->pacer_tokens_bytes;
                 double bytes_per_us = (pacing_bps / 8.0) / 1e6;
                 uint64_t wait_us = (bytes_per_us > 0.0)

@@ -24,6 +24,7 @@ void tailrtc_bwe_init(tailrtc_bwe_t *bwe, uint32_t min_bps, uint32_t max_bps)
 {
     if (!bwe) return;
     memset(bwe, 0, sizeof(*bwe));
+    atomic_init(&bwe->smoothed_burst_bps, 0);
     bwe->min_bps = min_bps > 0 ? min_bps : BWE_DEFAULT_MIN_BPS;
     bwe->max_bps = max_bps > 0 ? max_bps : BWE_DEFAULT_MAX_BPS;
     if (bwe->max_bps < bwe->min_bps) bwe->max_bps = bwe->min_bps;
@@ -631,6 +632,12 @@ static void loss_controller_update(tailrtc_bwe_t *bwe, int64_t now_us, uint32_t 
     bwe->loss_win_start_us = now_us;
 }
 
+static void reset_delivery(tailrtc_bwe_t *bwe)
+{
+    bwe->burst_delivery_bps = 0.0;
+    atomic_store_explicit(&bwe->smoothed_burst_bps, 0, memory_order_relaxed);
+}
+
 int tailrtc_bwe_on_twcc_feedback(tailrtc_bwe_t *bwe,
                                  const uint8_t *pkt,
                                  size_t len,
@@ -739,7 +746,7 @@ int tailrtc_bwe_on_twcc_feedback(tailrtc_bwe_t *bwe,
     int silence_restarted = 0;
     if (bwe->has_owd && now_us > bwe->last_owd_us &&
         (now_us - bwe->last_owd_us) >= BWE_OWD_SILENCE_US) {
-        bwe->burst_delivery_bps = 0.0;
+        reset_delivery(bwe);
         int sender_was_idle = (bwe->sender_idle_gap_us > bwe->last_owd_us) ||
                               (bwe->last_send_us > 0 && now_us > bwe->last_send_us &&
                                (now_us - bwe->last_send_us) >= BWE_OWD_SILENCE_US);
@@ -866,9 +873,6 @@ int tailrtc_bwe_on_twcc_feedback(tailrtc_bwe_t *bwe,
         }
     }
 
-    if (burst_bytes >= 16384u) {
-        bwe->burst_delivery_bps = burst_bytes * 8000000.0 / (double)(burst_us + 250);
-    }
     if (has_fb_owd) owd_update(bwe, now_us, fb_min_owd_us, silence_restarted);
     if (has_fb_max_send) {
         bwe->fb_max_send_us = fb_max_send_us;
@@ -877,6 +881,22 @@ int tailrtc_bwe_on_twcc_feedback(tailrtc_bwe_t *bwe,
     ack_estimator_update(bwe, now_us, acked_bytes);
     aimd_update(bwe, now_us);
     loss_controller_update(bwe, now_us, recv_cnt, lost_cnt);
+
+    if (burst_bytes >= TAILRTC_BWE_BURST_BYTES) {
+        bwe->burst_delivery_bps = burst_bytes * 8000000.0 / (double)(burst_us + 250);
+        double mean = tailrtc_bwe_burst_bps(bwe);
+        double sample = bwe->burst_delivery_bps;
+        if (mean > 0) sample = (7 * mean + fmin(sample, 2 * mean)) / 8;
+        atomic_store_explicit(&bwe->smoothed_burst_bps, clamp_u32(sample, 0, UINT32_MAX), memory_order_relaxed);
+        bwe->burst_hold_us = now_us;
+    } else if (bwe->burst_delivery_bps > 0) {
+        if (bwe->bw_state == TAILRTC_BW_OVERUSE || bwe->qdelay_ms >= 25.0 ||
+            bwe->last_loss_rate >= 0.02) {
+            bwe->burst_hold_us = now_us;
+        } else if (has_fb_owd && now_us - bwe->burst_hold_us >= BWE_OWD_SILENCE_US) {
+            reset_delivery(bwe);
+        }
+    }
 
     uint32_t combined = (bwe->delay_target_bps < bwe->loss_target_bps) ? bwe->delay_target_bps : bwe->loss_target_bps;
     int sustained_qdelay = (bwe->has_owd && (now_us - bwe->last_owd_change_us) < 500000LL &&
