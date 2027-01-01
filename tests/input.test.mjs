@@ -127,7 +127,9 @@ test('softKeyboard composition defers text until compositionend and cancels clea
   emitSK('compositionend');
   await new Promise((r) => setTimeout(r, 10));
   assert.deepEqual(sent, [{ type: 'text', text: '測試' }]);
-  assert.equal(softKeyboard.value, '\u200b');
+  // Committed text stays in the field (upstream 2548a6c semantics); diffs are
+  // computed against it instead of always resetting after a flush.
+  assert.equal(softKeyboard.value, '\u200b測試');
 
   // Blur during composition cancels pending commit
   sent.length = 0;
