@@ -752,8 +752,10 @@ export function installTouchInput({
   let compositionCancelled = false;
   let composing = false;
   let committed = '';
+  let fieldLength = spacer.length;
   function resetField() {
     committed = '';
+    fieldLength = spacer.length;
     if (softKeyboard.value !== spacer) {
       softKeyboard.value = spacer;
     }
@@ -781,8 +783,7 @@ export function installTouchInput({
     return out;
   }
   function fieldText() {
-    const val = softKeyboard.value;
-    return val.startsWith(spacer) ? val.slice(1) : val;
+    return softKeyboard.value.replaceAll(spacer, '');
   }
   function diffText(prev, next) {
     if (prev === next) return { deletes: 0, added: '' };
@@ -838,9 +839,15 @@ export function installTouchInput({
     }
     keyTap(code, shift);
   }
-  function flushText({ reset = false, lineBreak = false } = {}) {
+  function flushText({ reset = false, inputType } = {}) {
     clearCompositionTimer();
     const current = fieldText();
+    if (inputType === 'deleteContentBackward' && current === committed && softKeyboard.value.length < fieldLength) {
+      keyTap('Backspace');
+      resetField();
+      return;
+    }
+    fieldLength = softKeyboard.value.length;
     const { deletes, added } = diffText(committed, current);
     if (deletes || added) {
       const mods = latched.size ? modifiers() : 0;
@@ -852,6 +859,7 @@ export function installTouchInput({
       }
       for (let i = 0; i < deletes; i++) keyTap('Backspace');
       if (added) {
+        const lineBreak = inputType === 'insertLineBreak' || inputType === 'insertParagraph';
         const isSingleReturn = added === '\n' || added === '\r' || added === '\r\n';
         if (isSingleReturn) {
           keyTap('Enter');
@@ -875,6 +883,10 @@ export function installTouchInput({
     ) {
       resetField();
     }
+  }
+  function finishSoftKeyboard() {
+    if (!composing && compositionTimer && !compositionCancelled) flushText({ reset: true });
+    cancelSoftKeyboard();
   }
   function resetSoftKeyboardBuffer({ flushComposition = false } = {}) {
     if (!softKeyboard || document.activeElement !== softKeyboard) return;
@@ -906,9 +918,7 @@ export function installTouchInput({
         typeof softKeyboard.selectionStart === 'number' &&
         softKeyboard.selectionStart === len &&
         softKeyboard.selectionEnd === len;
-      if (atEnd && len > (softKeyboard.value.startsWith(spacer) ? 1 : 0)) {
-        return;
-      }
+      if (atEnd && len && !softKeyboard.value.endsWith(spacer)) return;
     }
     if (event.cancelable) {
       event.preventDefault();
@@ -952,14 +962,7 @@ export function installTouchInput({
       }
       compositionCancelled = false;
     }
-    if (event.inputType === 'deleteContentBackward' && !committed && !softKeyboard.value) {
-      keyTap('Backspace');
-      resetField();
-      return;
-    }
-    flushText({
-      lineBreak: event.inputType === 'insertLineBreak' || event.inputType === 'insertParagraph',
-    });
+    flushText({ inputType: event.inputType });
   });
   softKeyboard.addEventListener('compositionend', () => {
     composing = false;
@@ -975,7 +978,7 @@ export function installTouchInput({
       else flushText();
     }, 0);
   });
-  softKeyboard.addEventListener('blur', cancelSoftKeyboard);
+  softKeyboard.addEventListener('blur', finishSoftKeyboard);
 
   return {
     renderCursor,
@@ -1004,6 +1007,7 @@ export function installTouchInput({
     },
     closeSoftKeyboard() {
       if (document.activeElement === softKeyboard) {
+        finishSoftKeyboard();
         softKeyboard.blur?.();
         stage.focus({ preventScroll: true });
       }
