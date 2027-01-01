@@ -60,7 +60,10 @@
 #define MC_OVERLAP      120
 #define MC_LM           3
 #define MC_M            8       /* 1 << MC_LM */
-#define MC_NB_BANDS     21
+#define MC_MAX_BANDS    21
+#ifndef MC_NB_BANDS
+#define MC_NB_BANDS     MC_MAX_BANDS
+#endif
 #define MC_BITRES       3
 #define MC_MAX_FINE     8
 #define MC_FINE_OFFSET  21
@@ -75,17 +78,17 @@
 #define SPREAD_AGGRESSIVE 3
 
 /* RFC 6716 Table 55: 2.5 ms base band boundaries (multiply by 8 for 20 ms) */
-static const uint8_t kEBands[MC_NB_BANDS + 1] = {
+static const uint8_t kEBands[MC_MAX_BANDS + 1] = {
     0, 1, 2, 3, 4, 5, 6, 7, 8, 10, 12, 14, 16, 20, 24, 28, 34, 40, 48, 60, 78, 100
 };
 
 /* log2(N0) in Q3 (RFC 6716 logN400) */
-static const uint8_t kLogN[MC_NB_BANDS] = {
+static const uint8_t kLogN[MC_MAX_BANDS] = {
     0, 0, 0, 0, 0, 0, 0, 0, 8, 8, 8, 8, 16, 16, 16, 21, 21, 24, 29, 34, 36
 };
 
 /* Mean band energy in Q4 (divide by 16.0f for float) */
-static const uint8_t kEMeansQ4[MC_NB_BANDS] = {
+static const uint8_t kEMeansQ4[MC_MAX_BANDS] = {
     103, 100, 92, 85, 81, 77, 72, 70, 78, 75, 73, 71, 78, 74, 69, 72, 70, 74, 76, 71, 60
 };
 
@@ -106,7 +109,7 @@ static const uint8_t kEProbModel[2][42] = {
 };
 
 /* RFC 6716 Table 57: Static bit allocation vectors (11 quality levels x 21 bands) */
-static const uint8_t kAllocVectors[11][MC_NB_BANDS] = {
+static const uint8_t kAllocVectors[11][MC_MAX_BANDS] = {
     {  0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0 },
     { 90, 80, 75, 69, 63, 56, 49, 40, 34, 29, 20, 18, 10,  0,  0,  0,  0,  0,  0,  0,  0 },
     {110,100, 90, 84, 78, 71, 65, 58, 51, 45, 39, 32, 26, 20, 12,  0,  0,  0,  0,  0,  0 },
@@ -121,7 +124,7 @@ static const uint8_t kAllocVectors[11][MC_NB_BANDS] = {
 };
 
 /* RFC 6716 cache_caps50 slice for LM=3, stereo=1 */
-static const uint8_t kCacheCapsLM3Stereo[MC_NB_BANDS] = {
+static const uint8_t kCacheCapsLM3Stereo[MC_MAX_BANDS] = {
     204, 204, 204, 204, 204, 204, 204, 204, 201, 201, 201, 201,
     198, 198, 198, 187, 187, 175, 140,  66,  40
 };
@@ -846,7 +849,9 @@ static void quant_energy_finalise(float* oldEBands, const float* error,
 /* =========================================================================
  * RFC 6716 Section 4.3.3 Exact Bit Allocation (LM=3, C=2, 21 bands)
  * ========================================================================= */
+#ifndef ALLOC_STEPS
 #define ALLOC_STEPS 6
+#endif
 
 static int compute_allocation(const int* offsets, const int* cap, int alloc_trim,
                               int* intensity, int* dual_stereo, int32_t total,
@@ -1080,7 +1085,7 @@ static int get_pulses(int i) {
 }
 
 static int bits2pulses(int band, int LM, int bits) {
-    const uint8_t* cache = kCacheBits + kCacheIndex[(LM + 1) * MC_NB_BANDS + band];
+    const uint8_t* cache = kCacheBits + kCacheIndex[(LM + 1) * MC_MAX_BANDS + band];
     int lo = 0, hi = cache[0];
     bits--;
     for (int i = 0; i < 6; i++) {
@@ -1092,7 +1097,7 @@ static int bits2pulses(int band, int LM, int bits) {
 }
 
 static int pulses2bits(int band, int LM, int pulses) {
-    const uint8_t* cache = kCacheBits + kCacheIndex[(LM + 1) * MC_NB_BANDS + band];
+    const uint8_t* cache = kCacheBits + kCacheIndex[(LM + 1) * MC_MAX_BANDS + band];
     return pulses == 0 ? 0 : (int)cache[pulses] + 1;
 }
 
@@ -1312,7 +1317,7 @@ static void quant_band(int band, float* X, float* Y, int N, int b, int spread,
     }
 
     if (!stereo && LM != -1 && N > 2) {
-        const uint8_t* cache = kCacheBits + kCacheIndex[(LM + 1) * MC_NB_BANDS + band];
+        const uint8_t* cache = kCacheBits + kCacheIndex[(LM + 1) * MC_MAX_BANDS + band];
         if (b > (int)cache[cache[0]] + 12) {
             N >>= 1;
             Y = X + N;

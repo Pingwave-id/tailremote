@@ -703,6 +703,7 @@ int tailrtc_rtcp_build_sr(const tailrtc_rtp_sender_t *sender,
 void tailrtc_rtcp_parse_compound(const uint8_t *pkt,
                                  size_t len,
                                  uint32_t local_ssrc,
+                                 uint32_t audio_ssrc,
                                  uint64_t now_us_unix,
                                  tailrtc_rtcp_fir_state_t *fir_state,
                                  tailrtc_rtcp_events_t *out_events)
@@ -732,6 +733,9 @@ void tailrtc_rtcp_parse_compound(const uint8_t *pkt,
             size_t rb_off = off + 8u;
             for (uint8_t i = 0; i < fmt_rc && rb_off + 24u <= off + pkt_bytes; i++, rb_off += 24u) {
                 uint32_t rb_ssrc = rd_be32(pkt + rb_off);
+                if ((rb_ssrc == local_ssrc || rb_ssrc == audio_ssrc) && pkt[rb_off + 4u]) {
+                    out_events->rr_loss = 1;
+                }
                 if (rb_ssrc == local_ssrc) {
                     uint32_t lsr = rd_be32(pkt + rb_off + 16u);
                     uint32_t dlsr = rd_be32(pkt + rb_off + 20u);

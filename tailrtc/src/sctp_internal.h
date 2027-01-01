@@ -43,12 +43,18 @@
 #define SCTP_PARAM_FORWARD_TSN_SUPPORTED 0xC000u
 
 #define SCTP_MAX_CHUNK_PAYLOAD 1024u
+#ifndef SCTP_TX_WINDOW
 #define SCTP_TX_WINDOW         512u
+#endif
 #define SCTP_TX_MASK           (SCTP_TX_WINDOW - 1u)
+#ifndef SCTP_RX_RWND
 #define SCTP_RX_RWND           8192u
+#endif
 #define SCTP_RX_BITMAP_BYTES   8192u /* 16-bit SACK offsets */
 #define SCTP_TX_MSG_RING_CAP   32u
+#ifndef SCTP_TX_MSG_BUF_CAP
 #define SCTP_TX_MSG_BUF_CAP    524288u /* 512 KiB zero-alloc message queue */
+#endif
 #define SCTP_MAX_STREAMS       64u
 #define SCTP_DEFAULT_RWND      262144u
 

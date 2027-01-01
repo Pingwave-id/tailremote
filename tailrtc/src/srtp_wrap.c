@@ -30,7 +30,7 @@
 #define SRTP_LABEL_RTCP_SALT 0x05u
 
 #define SRTP_MAX_SSRCS       16u
-#define SRTP_REPLAY_WINDOW   64u
+#include "wire/replay.h"
 
 typedef struct srtp_rtp_ssrc_s {
     int used;
@@ -278,68 +278,7 @@ static int srtp_compute_rtcp_tag(srtp_hmac_ctx_t *hmac,
     return srtp_compute_hmac_tag(hmac, pkt, auth_len, NULL, 0u, tag_out);
 }
 
-/* Validate RTP header per RFC 3550 and compute total header length within limit. */
-static int srtp_parse_rtp_header(const uint8_t *buf,
-                                 size_t limit,
-                                 size_t *out_hdr_len,
-                                 uint16_t *out_seq,
-                                 uint32_t *out_ssrc)
-{
-    if (limit < 12u) {
-        return -1;
-    }
-    if ((buf[0] >> 6) != 2u) {
-        return -1;
-    }
-
-    size_t cc = (size_t)(buf[0] & 0x0Fu);
-    int has_ext = (buf[0] & 0x10u) != 0u;
-    size_t hdr_len = 12u + cc * 4u;
-    if (hdr_len > limit) {
-        return -1;
-    }
-    if (has_ext) {
-        if (hdr_len + 4u > limit) {
-            return -1;
-        }
-        size_t ext_words = (size_t)read_be16(buf + hdr_len + 2u);
-        size_t ext_bytes = ext_words * 4u;
-        if (ext_bytes > limit - (hdr_len + 4u)) {
-            return -1;
-        }
-        hdr_len += 4u + ext_bytes;
-    }
-
-    *out_hdr_len = hdr_len;
-    *out_seq = read_be16(buf + 2u);
-    *out_ssrc = read_be32(buf + 8u);
-    return 0;
-}
-
-/* RFC 3711 Appendix A ROC estimation */
-static int srtp_estimate_roc(uint32_t roc, uint16_t s_l, uint16_t seq, uint32_t *out_v)
-{
-    if (s_l < 32768u) {
-        if ((int32_t)seq - (int32_t)s_l > 32768) {
-            if (roc == 0u) {
-                return -1;
-            }
-            *out_v = roc - 1u;
-        } else {
-            *out_v = roc;
-        }
-    } else {
-        if ((int32_t)s_l - 32768 > (int32_t)seq) {
-            if (roc == 0xFFFFFFFFu) {
-                return -1;
-            }
-            *out_v = roc + 1u;
-        } else {
-            *out_v = roc;
-        }
-    }
-    return 0;
-}
+#include "wire/rtp_header.h"
 
 static srtp_rtp_ssrc_t *find_rtp_ssrc(srtp_dir_ctx_t *dir, uint32_t ssrc, int create)
 {
@@ -617,23 +556,16 @@ int tailrtc_srtp_protect_rtp(tailrtc_srtp_t *srtp, uint8_t *buf, int *len_io, in
             tailrtc_mutex_unlock(&srtp->tx_lock);
             return -1;
         }
-        uint64_t pkt_idx_chk = ((uint64_t)v << 16) | (uint64_t)seq;
-        uint64_t top_idx = ((uint64_t)slot->roc << 16) | (uint64_t)slot->s_l;
+        uint64_t pkt_idx_chk = srtp_index(v, seq);
+        uint64_t top_idx = srtp_index(slot->roc, slot->s_l);
         delta = (int64_t)pkt_idx_chk - (int64_t)top_idx;
-        if (delta <= -(int64_t)SRTP_REPLAY_WINDOW) {
+        if (!replay_allowed(slot->replay_mask, delta)) {
             tailrtc_mutex_unlock(&srtp->tx_lock);
             return -1;
         }
-        if (delta <= 0) {
-            unsigned shift = (unsigned)(-delta);
-            if (((slot->replay_mask >> shift) & 1ULL) != 0ULL) {
-                tailrtc_mutex_unlock(&srtp->tx_lock);
-                return -1;
-            }
-        }
     }
 
-    uint64_t pkt_idx = ((uint64_t)v << 16) | (uint64_t)seq;
+    uint64_t pkt_idx = srtp_index(v, seq);
 
     int rc = srtp_ctr_crypt_inplace(&srtp->tx.rtp_aes, srtp->tx.rtp_salt,
                                     ssrc, pkt_idx,
@@ -648,17 +580,12 @@ int tailrtc_srtp_protect_rtp(tailrtc_srtp_t *srtp, uint8_t *buf, int *len_io, in
             slot->roc = v;
             slot->s_l = seq;
             slot->replay_mask = 1ULL;
-        } else if (delta > 0) {
-            slot->roc = v;
-            slot->s_l = seq;
-            if ((uint64_t)delta >= SRTP_REPLAY_WINDOW) {
-                slot->replay_mask = 1ULL;
-            } else {
-                slot->replay_mask = (slot->replay_mask << (unsigned)delta) | 1ULL;
-            }
         } else {
-            unsigned shift = (unsigned)(-delta);
-            slot->replay_mask |= (1ULL << shift);
+            if (delta > 0) {
+                slot->roc = v;
+                slot->s_l = seq;
+            }
+            slot->replay_mask = replay_update(slot->replay_mask, delta);
         }
         *len_io = (int)(pkt_len + SRTP_AUTH_TAG_LEN);
     }
@@ -697,19 +624,12 @@ int tailrtc_srtp_unprotect_rtp(tailrtc_srtp_t *srtp, uint8_t *buf, int *len_io)
             tailrtc_mutex_unlock(&srtp->rx_lock);
             return -1;
         }
-        uint64_t pkt_idx = ((uint64_t)v << 16) | (uint64_t)seq;
-        uint64_t top_idx = ((uint64_t)slot->roc << 16) | (uint64_t)slot->s_l;
+        uint64_t pkt_idx = srtp_index(v, seq);
+        uint64_t top_idx = srtp_index(slot->roc, slot->s_l);
         delta = (int64_t)pkt_idx - (int64_t)top_idx;
-        if (delta <= -(int64_t)SRTP_REPLAY_WINDOW) {
+        if (!replay_allowed(slot->replay_mask, delta)) {
             tailrtc_mutex_unlock(&srtp->rx_lock);
             return -1;
-        }
-        if (delta <= 0) {
-            unsigned shift = (unsigned)(-delta);
-            if (((slot->replay_mask >> shift) & 1ULL) != 0ULL) {
-                tailrtc_mutex_unlock(&srtp->rx_lock);
-                return -1;
-            }
         }
     }
 
@@ -723,7 +643,7 @@ int tailrtc_srtp_unprotect_rtp(tailrtc_srtp_t *srtp, uint8_t *buf, int *len_io)
     }
     tailrtc_zeroize(expected_tag, sizeof(expected_tag));
 
-    uint64_t pkt_idx = ((uint64_t)v << 16) | (uint64_t)seq;
+    uint64_t pkt_idx = srtp_index(v, seq);
     if (srtp_ctr_crypt_inplace(&srtp->rx.rtp_aes, srtp->rx.rtp_salt,
                                ssrc, pkt_idx,
                                buf + hdr_len, auth_len - hdr_len) != 0) {
@@ -741,17 +661,12 @@ int tailrtc_srtp_unprotect_rtp(tailrtc_srtp_t *srtp, uint8_t *buf, int *len_io)
             slot->roc = v;
             slot->s_l = seq;
             slot->replay_mask = 1ULL;
-        } else if (delta > 0) {
-            slot->roc = v;
-            slot->s_l = seq;
-            if ((uint64_t)delta >= SRTP_REPLAY_WINDOW) {
-                slot->replay_mask = 1ULL;
-            } else {
-                slot->replay_mask = (slot->replay_mask << (unsigned)delta) | 1ULL;
-            }
         } else {
-            unsigned shift = (unsigned)(-delta);
-            slot->replay_mask |= (1ULL << shift);
+            if (delta > 0) {
+                slot->roc = v;
+                slot->s_l = seq;
+            }
+            slot->replay_mask = replay_update(slot->replay_mask, delta);
         }
     }
 
@@ -832,16 +747,9 @@ int tailrtc_srtp_unprotect_rtcp(tailrtc_srtp_t *srtp, uint8_t *buf, int *len_io)
     int64_t delta = 0;
     if (slot && slot->initialized) {
         delta = (int64_t)srtcp_index - (int64_t)slot->max_index;
-        if (delta <= -(int64_t)SRTP_REPLAY_WINDOW) {
+        if (!replay_allowed(slot->replay_mask, delta)) {
             tailrtc_mutex_unlock(&srtp->rx_lock);
             return -1;
-        }
-        if (delta <= 0) {
-            unsigned shift = (unsigned)(-delta);
-            if (((slot->replay_mask >> shift) & 1ULL) != 0ULL) {
-                tailrtc_mutex_unlock(&srtp->rx_lock);
-                return -1;
-            }
         }
     }
 
@@ -873,16 +781,11 @@ int tailrtc_srtp_unprotect_rtcp(tailrtc_srtp_t *srtp, uint8_t *buf, int *len_io)
             slot->initialized = 1;
             slot->max_index = srtcp_index;
             slot->replay_mask = 1ULL;
-        } else if (delta > 0) {
-            slot->max_index = srtcp_index;
-            if ((uint64_t)delta >= SRTP_REPLAY_WINDOW) {
-                slot->replay_mask = 1ULL;
-            } else {
-                slot->replay_mask = (slot->replay_mask << (unsigned)delta) | 1ULL;
-            }
         } else {
-            unsigned shift = (unsigned)(-delta);
-            slot->replay_mask |= (1ULL << shift);
+            if (delta > 0) {
+                slot->max_index = srtcp_index;
+            }
+            slot->replay_mask = replay_update(slot->replay_mask, delta);
         }
     }
 

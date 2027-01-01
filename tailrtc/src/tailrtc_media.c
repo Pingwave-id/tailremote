@@ -378,9 +378,10 @@ void tailrtc_handle_rtcp_packet(tailrtc_t *rtc, uint8_t *rx_buf, size_t len)
     if (urc == 0) {
         tailrtc_rtcp_events_t ev;
         tailrtc_rtcp_parse_compound(rx_buf, (size_t)rtcp_len,
-                                    rtc->video_ssrc, tailrtc_now_unix_us(),
+                                    rtc->video_ssrc, rtc->audio_ssrc, tailrtc_now_unix_us(),
                                     &rtc->fir_state, &ev);
         uint64_t now_us = tailrtc_now_us();
+        if (ev.rr_loss) rtc->red_until_us = now_us + 8000000u;
         int update_pd = 0;
         if (ev.got_rr || ev.got_pli || ev.got_fir || ev.got_nack) {
             tailrtc_mutex_lock(&rtc->stats_lock);
@@ -440,6 +441,41 @@ void tailrtc_handle_rtcp_packet(tailrtc_t *rtc, uint8_t *rx_buf, size_t len)
     }
 }
 
+static uint16_t build_audio_rtp(tailrtc_t *rtc, const tailrtc_audio_slot_t *slot,
+                                uint16_t pts, uint64_t now_us, uint8_t *pkt)
+{
+    uint8_t opus = (uint8_t)pts;
+    uint8_t red = (uint8_t)(pts >> 8);
+    uint32_t offset = slot->rtp_ts - rtc->prev_audio_ts;
+    uint16_t prev = rtc->prev_audio_len;
+    unsigned combined = 5u + prev + slot->len;
+    uint16_t prefix = 0;
+    pkt[0] = 0x80;
+    pkt[1] = opus;
+    tailrtc_wr_be16(pkt + 2, rtc->audio_rtp_sender.seq++);
+    tailrtc_wr_be32(pkt + 4, slot->rtp_ts);
+    tailrtc_wr_be32(pkt + 8, rtc->audio_ssrc);
+    if (red && now_us < rtc->red_until_us && prev && offset && offset < 16384u &&
+        combined <= TAILRTC_AUDIO_MAX_PAYLOAD && combined + 12u + 10u <= rtc->config.mtu) {
+        pkt[1] = red;
+        pkt[12] = 0x80u | opus;
+        pkt[13] = (uint8_t)(offset >> 6);
+        pkt[14] = (uint8_t)((offset << 2) | (prev >> 8));
+        pkt[15] = (uint8_t)prev;
+        pkt[16] = opus;
+        memcpy(pkt + 17, rtc->prev_audio, prev);
+        prefix = 5u + prev;
+    }
+    if (!rtc->audio_rtp_sender.packets_sent) pkt[1] |= 0x80u;
+    memcpy(pkt + 12 + prefix, slot->data, slot->len);
+    rtc->prev_audio_len = red && slot->len <= sizeof(rtc->prev_audio) ? slot->len : 0;
+    if (rtc->prev_audio_len) {
+        memcpy(rtc->prev_audio, slot->data, slot->len);
+        rtc->prev_audio_ts = slot->rtp_ts;
+    }
+    return prefix + slot->len;
+}
+
 /* Priority audio drain on io_thread before video pacing. */
 void tailrtc_drain_audio_ring(tailrtc_t *rtc)
 {
@@ -462,12 +498,13 @@ void tailrtc_drain_audio_ring(tailrtc_t *rtc)
         return;
     }
 
-    uint8_t apt = atomic_load_explicit(&rtc->audio_pt, memory_order_acquire);
-    if (apt == 0u) {
+    uint16_t pts = atomic_load_explicit(&rtc->audio_pts, memory_order_acquire);
+    if (!pts) {
         atomic_store_explicit(&rtc->audio_tail, head, memory_order_release);
         return;
     }
-    rtc->audio_rtp_sender.pt = apt;
+    uint64_t now_us = tailrtc_now_us();
+    if (now_us - rtc->last_audio_send_us >= 342000u) rtc->prev_audio_len = 0;
 
     _Alignas(4) uint8_t pkt[TAILRTC_AUDIO_SLOT_MAX + 32u];
     uint64_t sent_pkts = 0;
@@ -479,22 +516,7 @@ void tailrtc_drain_audio_ring(tailrtc_t *rtc)
         uint16_t pay_len = slot->len;
         uint32_t rtp_ts = slot->rtp_ts;
         if (pay_len > 0 && pay_len <= TAILRTC_AUDIO_MAX_PAYLOAD) {
-            int marker = (rtc->audio_rtp_sender.packets_sent == 0u) ? 1 : 0;
-            uint16_t seq = rtc->audio_rtp_sender.seq++;
-            pkt[0] = 0x80u; /* V=2, P=0, X=0, CC=0 */
-            pkt[1] = (uint8_t)((marker ? 0x80u : 0x00u) | (apt & 0x7Fu));
-            pkt[2] = (uint8_t)((seq >> 8) & 0xFFu);
-            pkt[3] = (uint8_t)(seq & 0xFFu);
-            pkt[4] = (uint8_t)((rtp_ts >> 24) & 0xFFu);
-            pkt[5] = (uint8_t)((rtp_ts >> 16) & 0xFFu);
-            pkt[6] = (uint8_t)((rtp_ts >> 8) & 0xFFu);
-            pkt[7] = (uint8_t)(rtp_ts & 0xFFu);
-            pkt[8] = (uint8_t)((rtc->audio_ssrc >> 24) & 0xFFu);
-            pkt[9] = (uint8_t)((rtc->audio_ssrc >> 16) & 0xFFu);
-            pkt[10] = (uint8_t)((rtc->audio_ssrc >> 8) & 0xFFu);
-            pkt[11] = (uint8_t)(rtc->audio_ssrc & 0xFFu);
-            memcpy(pkt + 12u, slot->data, pay_len);
-
+            pay_len = build_audio_rtp(rtc, slot, pts, now_us, pkt);
             int pkt_len = (int)(12u + pay_len);
             if (tailrtc_srtp_protect_rtp(srtp, pkt, &pkt_len, (int)sizeof(pkt)) == 0 && pkt_len > 0) {
                 ssize_t sent = tailrtc_sendto(rtc->sock, pkt, (size_t)pkt_len, 0,

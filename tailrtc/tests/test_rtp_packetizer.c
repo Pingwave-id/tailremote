@@ -250,7 +250,7 @@ static void test_h264_and_h265_packetization(void)
 
     /* Truncated RTCP must not crash or trigger events */
     uint8_t trunc_rtcp[6] = {0x81, 206, 0x00, 0x02, 0x00, 0x00};
-    tailrtc_rtcp_parse_compound(trunc_rtcp, sizeof(trunc_rtcp), 0xAABBCCDDu, 1700000000000000ULL, &fir_state, &ev);
+    tailrtc_rtcp_parse_compound(trunc_rtcp, sizeof(trunc_rtcp), 0xAABBCCDDu, 0, 1700000000000000ULL, &fir_state, &ev);
     CHECK(ev.got_pli == 0 && ev.got_fir == 0 && ev.got_rr == 0);
 
     /* PLI + FIR for WRONG SSRC must be ignored */
@@ -259,7 +259,7 @@ static void test_h264_and_h265_packetization(void)
         0x84, 206, 0x00, 0x04, 0x00, 0x00, 0x00, 0x01, 0x11, 0x22, 0x33, 0x44,
         0x11, 0x22, 0x33, 0x44, 0x01, 0x00, 0x00, 0x00
     };
-    tailrtc_rtcp_parse_compound(fb_wrong, sizeof(fb_wrong), 0xAABBCCDDu, 1700000000000000ULL, &fir_state, &ev);
+    tailrtc_rtcp_parse_compound(fb_wrong, sizeof(fb_wrong), 0xAABBCCDDu, 0, 1700000000000000ULL, &fir_state, &ev);
     CHECK(ev.got_pli == 0 && ev.got_fir == 0);
 
     /* PLI + FIR for matching SSRC: first FIR (seq=1) accepted */
@@ -268,16 +268,16 @@ static void test_h264_and_h265_packetization(void)
         0x84, 206, 0x00, 0x04, 0x00, 0x00, 0x00, 0x01, 0xAA, 0xBB, 0xCC, 0xDD,
         0xAA, 0xBB, 0xCC, 0xDD, 0x01, 0x00, 0x00, 0x00
     };
-    tailrtc_rtcp_parse_compound(fb_ok, sizeof(fb_ok), 0xAABBCCDDu, 1700000000000000ULL, &fir_state, &ev);
+    tailrtc_rtcp_parse_compound(fb_ok, sizeof(fb_ok), 0xAABBCCDDu, 0, 1700000000000000ULL, &fir_state, &ev);
     CHECK(ev.got_pli == 1 && ev.got_fir == 1);
 
     /* Duplicate FIR with same seq=1 must be deduplicated */
-    tailrtc_rtcp_parse_compound(fb_ok + 12, 20, 0xAABBCCDDu, 1700000000000000ULL, &fir_state, &ev);
+    tailrtc_rtcp_parse_compound(fb_ok + 12, 20, 0xAABBCCDDu, 0, 1700000000000000ULL, &fir_state, &ev);
     CHECK(ev.got_fir == 0);
 
     /* Next FIR with seq=2 must be accepted */
     fb_ok[28] = 0x02;
-    tailrtc_rtcp_parse_compound(fb_ok + 12, 20, 0xAABBCCDDu, 1700000000000000ULL, &fir_state, &ev);
+    tailrtc_rtcp_parse_compound(fb_ok + 12, 20, 0xAABBCCDDu, 0, 1700000000000000ULL, &fir_state, &ev);
     CHECK(ev.got_fir == 1);
 
     /* 8. Full 1024-slot slab capacity, drops, and wraparound FIFO ordering */
@@ -367,7 +367,7 @@ static void test_h264_and_h265_packetization(void)
         0xCA, 0xFE, 0xBA, 0xBE,
         0x01, 0xF4, 0x00, 0x05
     };
-    tailrtc_rtcp_parse_compound(nack_pkt, sizeof(nack_pkt), 0xCAFEBABEu, 1700000000000000ULL, &fir_state, &ev);
+    tailrtc_rtcp_parse_compound(nack_pkt, sizeof(nack_pkt), 0xCAFEBABEu, 0, 1700000000000000ULL, &fir_state, &ev);
     CHECK(ev.got_nack == 1);
     CHECK(ev.nack_seq_count == 3u);
     CHECK(ev.nack_seqs[0] == 500u && ev.nack_seqs[1] == 501u && ev.nack_seqs[2] == 503u);
@@ -379,7 +379,7 @@ static void test_h264_and_h265_packetization(void)
         0xCA, 0xFE, 0xBA, 0xBE,
         0xFF, 0xFF, 0x00, 0x05 /* PID=0xFFFF, bit0=0x0000, bit2=0x0002 */
     };
-    tailrtc_rtcp_parse_compound(nack_wrap, sizeof(nack_wrap), 0xCAFEBABEu, 1700000000000000ULL, &fir_state, &ev);
+    tailrtc_rtcp_parse_compound(nack_wrap, sizeof(nack_wrap), 0xCAFEBABEu, 0, 1700000000000000ULL, &fir_state, &ev);
     CHECK(ev.got_nack == 1 && ev.nack_seq_count == 3u);
     CHECK(ev.nack_seqs[0] == 0xFFFFu && ev.nack_seqs[1] == 0x0000u && ev.nack_seqs[2] == 0x0002u);
 
@@ -399,7 +399,7 @@ static void test_h264_and_h265_packetization(void)
         nack_huge[12u + i * 4u + 2u] = 0xFFu;
         nack_huge[12u + i * 4u + 3u] = 0xFFu;
     }
-    tailrtc_rtcp_parse_compound(nack_huge, sizeof(nack_huge), 0xCAFEBABEu, 1700000000000000ULL, &fir_state, &ev);
+    tailrtc_rtcp_parse_compound(nack_huge, sizeof(nack_huge), 0xCAFEBABEu, 0, 1700000000000000ULL, &fir_state, &ev);
     CHECK(ev.got_nack == 1 && ev.nack_seq_count == TAILRTC_MAX_NACK_SEQS);
 
     /* 11. Adversarial RTX: out_cap too small & orig_hdr_len < 12 rejected */
