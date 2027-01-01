@@ -195,6 +195,7 @@ export function initSession({
   refreshSound,
   scheduleHide,
   onFirstFrame,
+  onVideoPlaying,
   onDisplayChange,
   onSessionReady,
   getInput,
@@ -795,6 +796,7 @@ export function initSession({
   video.addEventListener('pause', () => current?.onPresentationPause?.());
 
   video.onplaying = () => {
+    onVideoPlaying?.();
     if (hostUpdating) return;
     current?.onFirstFrame?.();
     current?.onPresentationPlaying?.();
