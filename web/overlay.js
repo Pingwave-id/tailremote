@@ -146,6 +146,8 @@ export let showConnection;
 export let clearSlowConnect;
 export let startSlowConnectDiag;
 export let showAuth;
+export let showPlaybackResume;
+export let clearPlaybackResume;
 export let setTouchCursorShape;
 export let resetRemoteCursor;
 
@@ -185,7 +187,7 @@ export function initOverlay({
   let slowConnectPoll;
   let onPlaybackResume = null;
   let connectionShowSeq = 0;
-  activeTouchCursorShape = 'default';
+  let activeTouchCursorShape = 'default';
 
   completedUpdateVersion = readStorage('sessionStorage', UPDATED_VERSION_KEY);
   removeStorage('sessionStorage', UPDATED_VERSION_KEY);

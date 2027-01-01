@@ -575,24 +575,13 @@ export function initSession({
         video.onloadeddata = null;
         markFirstFrameReady();
       };
-      const showPlaybackPrompt = () => {
-        if (current !== session || hostUpdating) return;
-        const connection = $('connection');
-        if (connection.classList.contains('failed') || !$('authForm').hidden) return;
-        clearSlowConnect();
-        connection.hidden = false;
-        connection.classList.add('blocked');
-        $('connectionTitle').textContent = t('conn.tapToStart');
-        $('connectionSub').textContent = t('conn.tapToStartSub');
-        $('connectionSub').hidden = false;
-      };
       const playback = createPlaybackController(video, {
         getAudio: () => Boolean(getPrefs()?.audio),
         onChange: ({ needsGesture }) => {
           if (current === session && !needsGesture) $('connection').classList.remove('blocked');
           refreshSound();
         },
-        onBlocked: showPlaybackPrompt,
+        onBlocked: () => showPlaybackResumePrompt(),
       });
       const ensureVideoPlaying = (force = false) => {
         if (current !== session || video.srcObject !== stream) return;
@@ -617,24 +606,14 @@ export function initSession({
         clearFirstFrameWatchdog(session, false);
         showPlaybackResume(() => {
           if (current !== session) return;
-          playback.play(true);
+          ensureVideoPlaying(true);
           startSlowConnectDiag(session);
           scheduleFirstFrameWatchdog();
         });
       };
-      const playback = createVideoPlaybackController({
-        video,
-        stream,
-        isActive: () => current === session,
-        isSuppressed: () => Boolean(hostUpdating),
-        wantsAudio: () => Boolean(getPrefs()?.audio),
-        refreshSound,
-        onBlocked: showPlaybackResumePrompt,
-      });
-      const ensureVideoPlaying = playback.play;
-      session.resumeVideo = playback.play;
-      session.isPlaybackBlocked = playback.isBlocked;
-      session.isPlayInFlight = playback.isPlayInFlight;
+      session.resumeVideo = ensureVideoPlaying;
+      session.isPlaybackBlocked = () => playback.needsGesture;
+      session.isPlayInFlight = () => false;
       session.applyAudio = playback.applyAudio;
       session.tryAutoUnmute = playback.tryAutoUnmute;
       const jb = createJitterBufferController(pc, () => current === session);

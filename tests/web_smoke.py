@@ -27,13 +27,7 @@ if __package__:
     from .e2e.smoke.cdp import CDPClient
     from .e2e.smoke.web_checks import run_desktop_hover_60hz_pacing_check, run_direct_touch_pan_and_drag_check, run_display_panel_scroll_check, run_folder_drop_error_check, run_touch_cursor_pulse_check
     from .e2e.smoke.web_ime_checks import run_ime_checks
-<<<<<<< HEAD
     from .e2e.smoke.web_session_checks import run_data_saver_offer_check, run_missing_webrtc_check, run_unavailable_storage_check
-=======
-    from .e2e.smoke.web_checks import run_direct_touch_pan_and_drag_check, run_display_panel_scroll_check, run_folder_drop_error_check, run_touch_cursor_pulse_check
-    from .e2e.smoke.web_desktop_checks import run_desktop_and_orientation_checks
-    from .e2e.smoke.web_session_checks import run_autoplay_resume_check, run_data_saver_offer_check, run_missing_webrtc_check, run_unavailable_storage_check
->>>>>>> c2f3b26 (web: show tap-to-resume prompt when browser blocks video autoplay)
     from .e2e.smoke.web_trackpad_checks import run_trackpad_bottom_check
     from .e2e.smoke.web_harness import (
         MOCK_STATUS,
@@ -50,13 +44,7 @@ else:
     from e2e.smoke.cdp import CDPClient
     from e2e.smoke.web_checks import run_desktop_hover_60hz_pacing_check, run_direct_touch_pan_and_drag_check, run_display_panel_scroll_check, run_folder_drop_error_check, run_touch_cursor_pulse_check
     from e2e.smoke.web_ime_checks import run_ime_checks
-<<<<<<< HEAD
     from e2e.smoke.web_session_checks import run_data_saver_offer_check, run_missing_webrtc_check, run_unavailable_storage_check
-=======
-    from e2e.smoke.web_checks import run_direct_touch_pan_and_drag_check, run_display_panel_scroll_check, run_folder_drop_error_check, run_touch_cursor_pulse_check
-    from e2e.smoke.web_desktop_checks import run_desktop_and_orientation_checks
-    from e2e.smoke.web_session_checks import run_autoplay_resume_check, run_data_saver_offer_check, run_missing_webrtc_check, run_unavailable_storage_check
->>>>>>> c2f3b26 (web: show tap-to-resume prompt when browser blocks video autoplay)
     from e2e.smoke.web_trackpad_checks import run_trackpad_bottom_check
     from e2e.smoke.web_harness import (
         MOCK_STATUS,
@@ -841,12 +829,6 @@ def main() -> int:
 
             run_auth_checks(ws_url, f"http://127.0.0.1:{port}/", handler_cls)
             run_missing_webrtc_check(ws_url, f"http://127.0.0.1:{port}/", offer_requests)
-<<<<<<< HEAD
-=======
-            run_unavailable_storage_check(ws_url, f"http://127.0.0.1:{port}/", status_state, offer_requests)
-            run_data_saver_offer_check(ws_url, f"http://127.0.0.1:{port}/", status_state, offer_requests, stream_requests)
-            run_autoplay_resume_check(ws_url, f"http://127.0.0.1:{port}/", status_state)
->>>>>>> c2f3b26 (web: show tap-to-resume prompt when browser blocks video autoplay)
 
             with diag.lock:
                 errors = (
