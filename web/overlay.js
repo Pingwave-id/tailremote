@@ -469,7 +469,7 @@ export function initOverlay({
     return hadResume;
   };
 
-  const showConnection = (title, failed = false, aiDiag = null) => {
+  showConnection = (title, failed = false, aiDiag = null) => {
     if (hostUpdating) return;
     const seq = ++connectionShowSeq;
     clearPlaybackResume();
@@ -528,7 +528,7 @@ export function initOverlay({
     resume();
   };
 
-  const clearSlowConnect = () => {
+  clearSlowConnect = () => {
     clearTimeout(slowConnectTimer);
     clearInterval(slowConnectPoll);
     slowConnectTimer = null;
@@ -541,7 +541,7 @@ export function initOverlay({
     clearSlowConnect();
     const isStale = () => (
       hostUpdating ||
-      getCurrent() !== curSession ||
+      getCurrent() !== session ||
       $('connection').hidden ||
       $('connection').classList.contains('failed') ||
       Boolean(onPlaybackResume)
@@ -557,8 +557,8 @@ export function initOverlay({
       const decoded = diag?.framesDecoded || 0;
       const codecMime = diag?.codec || '';
       if (isStale()) return;
-      if ((ice === 'connected' || ice === 'completed') && decoded > 0 && $('screen')?.paused && !curSession.isPlayInFlight?.()) {
-        curSession.resumeVideo?.();
+      if ((ice === 'connected' || ice === 'completed') && decoded > 0 && $('screen')?.paused && !session.isPlayInFlight?.()) {
+        session.resumeVideo?.();
         if (isStale()) return;
       }
       const sub = $('connectionSub');
@@ -732,8 +732,8 @@ export function initOverlay({
     }
   };
 
-  $('connection').addEventListener('click', (e) => {
-    if (!onPlaybackResume || e.target.closest('button:not(#resumeVideo), a, input, form')) return;
+  $('connection').addEventListener?.('click', (e) => {
+    if (!onPlaybackResume || e.target.closest?.('button:not(#resumeVideo), a, input, form')) return;
     triggerPlaybackResume();
   });
 
@@ -781,8 +781,5 @@ export function initOverlay({
     clearSlowConnect,
     startSlowConnectDiag,
     showAuth,
-    showLocked,
-    subscribeRtcStats,
-    getLatestRtcStats,
   };
 }
