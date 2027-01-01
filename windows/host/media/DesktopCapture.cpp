@@ -107,9 +107,11 @@ bool Desktop::openBridge(bool showCursor, bool requireBorderless) {
 
 void Desktop::resetCachedCaptureState() {
     duplication_.Reset();
+    duplicationRotation_ = DXGI_MODE_ROTATION_IDENTITY;
     received_ = false;
     lastFrame_.Reset();
     capturedFrame_.Reset();
+    capturedRotation_ = DXGI_MODE_ROTATION_IDENTITY;
     cachedSrcSrv_.Reset();
     cachedSrcTex_.Reset();
     cachedSrcFormat_ = DXGI_FORMAT_UNKNOWN;
@@ -231,6 +233,7 @@ CaptureResult Desktop::captureFrame(unsigned timeout, bool showCursor, std::stri
             nextBridgeRetryAt_ = now + 2000;
             if (openBridge(showCursor, true)) {
                 duplication_.Reset();
+                duplicationRotation_ = DXGI_MODE_ROTATION_IDENTITY;
                 received_ = false;
                 lastFrame_.Reset();
                 cursorEmbedded_ = false;
@@ -359,7 +362,9 @@ CaptureResult Desktop::captureFrame(unsigned timeout, bool showCursor, std::stri
         if (showCursor != lastShowCursor_ && lastFrame_) {
             lastShowCursor_ = showCursor;
             captureTimeNs_ = mediaNowNs();
-            if (!convert(showCursor ? compositeCursor(lastFrame_.Get()) : lastFrame_.Get(), err))
+            DXGI_MODE_ROTATION frameRotation = duplicationRotation_;
+            ID3D11Texture2D* frame = showCursor ? compositeCursor(lastFrame_.Get(), frameRotation) : lastFrame_.Get();
+            if (!convert(frame, err, frameRotation))
                 return CaptureResult::Error;
             return CaptureResult::Frame;
         }
@@ -476,7 +481,9 @@ CaptureResult Desktop::captureFrame(unsigned timeout, bool showCursor, std::stri
     if (!setHrError(resource.As(&texture), "Desktop texture", err)) return CaptureResult::Error;
     D3D11_TEXTURE2D_DESC frameDesc{};
     texture->GetDesc(&frameDesc);
-    if (int(frameDesc.Width) != (bounds_.right - bounds_.left) || int(frameDesc.Height) != (bounds_.bottom - bounds_.top)) {
+    const FrameDims expected = dxgiOrientedDims(
+        bounds_.right - bounds_.left, bounds_.bottom - bounds_.top, static_cast<uint32_t>(duplicationRotation_));
+    if (int(frameDesc.Width) != expected.width || int(frameDesc.Height) != expected.height) {
         return CaptureResult::Recreate;
     }
     if (lastFrame_) {
@@ -493,7 +500,9 @@ CaptureResult Desktop::captureFrame(unsigned timeout, bool showCursor, std::stri
     }
     if (lastFrame_) context_->CopyResource(lastFrame_.Get(), texture.Get());
     lastShowCursor_ = showCursor;
-    if (!convert(showCursor ? compositeCursor(texture.Get()) : texture.Get(), err))
+    DXGI_MODE_ROTATION frameRotation = duplicationRotation_;
+    ID3D11Texture2D* frame = showCursor ? compositeCursor(texture.Get(), frameRotation) : texture.Get();
+    if (!convert(frame, err, frameRotation))
         return CaptureResult::Error;
     received_ = true;
     secureDupDeadline_ = 0;

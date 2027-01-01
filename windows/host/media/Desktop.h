@@ -71,7 +71,8 @@ public:
     const char* colorConvertMode() const { return colorConvertMode_; }
 
 private:
-    Desktop() = default;
+    friend struct DesktopTestAccess;
+    Desktop();
     static bool findOutputOnAnyHardwareAdapter(IDXGIFactory1* factory, const wchar_t* deviceName, LUID skipLuid,
                                               ComPtr<IDXGIAdapter1>& adapterOut, ComPtr<IDXGIOutput1>& outputOut);
     static float querySdrWhiteScale(const std::wstring& gdiDeviceName);
@@ -101,12 +102,16 @@ private:
     CaptureResult captureSoftwareGdi(unsigned timeout, bool showCursor, std::string* err);
     bool initNv12Shader();
     bool initVideoProcessorFallback(UINT srcWidth, UINT srcHeight, std::string* err);
+    bool canRotateDxgi() const;
     ID3D11ShaderResourceView* resolveSourceSrv(ID3D11Texture2D* texture, const D3D11_TEXTURE2D_DESC& srcDesc,
-                                               ComPtr<ID3D11ShaderResourceView>& directSrv, std::string* err);
-    bool convert(ID3D11Texture2D* texture, std::string* err);
-    bool convertWithShader(ID3D11Texture2D* texture, std::string* err);
-    ID3D11Texture2D* tonemapToBgra(ID3D11Texture2D* texture, const D3D11_TEXTURE2D_DESC& srcDesc);
-    ID3D11Texture2D* compositeCursor(ID3D11Texture2D* texture);
+                                               std::string* err,
+                                               ComPtr<ID3D11ShaderResourceView>* transientOut = nullptr);
+    bool convert(ID3D11Texture2D* texture, std::string* err,
+                 DXGI_MODE_ROTATION rotation = DXGI_MODE_ROTATION_IDENTITY);
+    bool convertWithShader(ID3D11Texture2D* texture, DXGI_MODE_ROTATION rotation, std::string* err);
+    ID3D11Texture2D* tonemapToBgra(ID3D11Texture2D* texture, const D3D11_TEXTURE2D_DESC& srcDesc,
+                                   DXGI_MODE_ROTATION rotation = DXGI_MODE_ROTATION_IDENTITY);
+    ID3D11Texture2D* compositeCursor(ID3D11Texture2D* texture, DXGI_MODE_ROTATION& rotation);
     uint64_t captureTimeNs_ = 0;
     HMONITOR monitor_{};
     RECT bounds_{};
@@ -163,6 +168,9 @@ private:
     ComPtr<ID3D11VideoProcessorEnumerator> formats_;
     ComPtr<ID3D11VideoProcessor> processor_;
     ComPtr<ID3D11VideoProcessorOutputView> output_;
+    DXGI_MODE_ROTATION outputRotation_ = DXGI_MODE_ROTATION_IDENTITY;
+    DXGI_MODE_ROTATION duplicationRotation_ = DXGI_MODE_ROTATION_IDENTITY;
+    DXGI_MODE_ROTATION capturedRotation_ = DXGI_MODE_ROTATION_IDENTITY;
     ComPtr<ID3D11Texture2D> lastFrame_;
     ComPtr<ID3D11Texture2D> capturedFrame_;
     ComPtr<ID3D11Texture2D> cachedSrcTex_;
