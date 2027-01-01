@@ -318,8 +318,7 @@ static void handle_nack_retransmissions(tailrtc_t *rtc,
 
     uint64_t last_kf = atomic_load_explicit(&rtc->last_kf_req_ms, memory_order_relaxed);
     const int pending = seqs == rtc->rtx_pending;
-    int prioritize_new = !pending &&
-        (rtc->last_audio_send_us || atomic_load_explicit(&rtc->pace_video_bursts, memory_order_relaxed));
+    int prioritize_new = !pending && rtc->last_audio_send_us != 0;
     size_t end = prioritize_new ? 2 * seq_count : seq_count;
     for (size_t i = 0; i < end; i++) {
         int full = rtx_pkts >= rtx_max_pkts || rtc->pacer_tokens_bytes <= rtx_min_tokens;
