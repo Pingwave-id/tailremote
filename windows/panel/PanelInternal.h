@@ -74,6 +74,7 @@ enum ID {
     TsCopyAiBtn = 32,
     DirCopyAiBtn = 33,
     LockAfterDisconnect = 34,
+    TsGetTailscale = 35,
     StatusLabel, SectionLabel, HostLabel, HintLabel, DirectTitle, DirectSubtitle, NoInterface,
     PeersTitle, EmptyLabel, FirstPeer
 };

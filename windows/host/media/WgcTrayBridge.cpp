@@ -1,4 +1,5 @@
 #include "WgcTrayBridge.h"
+#include "focus/TextFocusProbe.h"
 #include "GraphicsCapture.h"
 #include "TimerResolution.h"
 

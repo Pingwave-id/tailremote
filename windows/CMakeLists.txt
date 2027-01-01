@@ -63,6 +63,7 @@ endif()
 
 add_library(noeh_stubs OBJECT host/NoEhStubs.cpp)
 add_library(media STATIC
+  host/focus/TextFocusProbe.cpp
   host/media/SehGuard.c
   host/media/WgcTrayBridge.cpp
   host/media/Desktop.cpp

@@ -536,14 +536,7 @@ bool Desktop::init(const Display& display, std::string* err, int targetWidth, in
             return false;
         }
         if (!openDefaultCapture(false)) {
-<<<<<<< HEAD
-            bool dupOk = rotation == DXGI_MODE_ROTATION_IDENTITY && SUCCEEDED(duplicateOutput());
-=======
             bool dupOk = SUCCEEDED(duplicateOutput());
-            if (!dupOk && hdrOutput_ && downgradeToSdr()) {
-                dupOk = SUCCEEDED(duplicateOutput());
-            }
->>>>>>> afc1e77 (Rotate DXGI desktop duplication frames on rotated Windows displays)
             if (!dupOk) {
                 if (bridgeBorderlessUnsupported_) {
                     triedBorderedBridge_ = true;

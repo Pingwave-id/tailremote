@@ -3,6 +3,7 @@
 #include "CapturePolicy.h"
 
 #include <d3d11.h>
+#include <array>
 #include <atomic>
 #include <cstdint>
 #include <functional>
@@ -11,6 +12,7 @@
 
 namespace tv {
 void runWgcTrayBridgeServer(const std::atomic_bool& quitting);
+bool readTrayTextFocus(RECT bounds, std::array<uint8_t, 6>& frame);
 enum class BridgeResult { Frame, Timeout, Recreate, Disconnected };
 
 inline constexpr DWORD kWgcBridgeFocusProtocol = 0x31464357;

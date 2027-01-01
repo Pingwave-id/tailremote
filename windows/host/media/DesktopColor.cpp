@@ -448,7 +448,7 @@ bool Desktop::convertWithShader(ID3D11Texture2D* texture, DXGI_MODE_ROTATION rot
     texture->GetDesc(&srcDesc);
 
     ComPtr<ID3D11ShaderResourceView> directSrv;
-    ID3D11ShaderResourceView* srv = resolveSourceSrv(texture, srcDesc, directSrv, err);
+    ID3D11ShaderResourceView* srv = resolveSourceSrv(texture, srcDesc, err, &directSrv);
     if (!srv) return false;
 
     const DXGI_FORMAT viewFormat = resolveSrvFormat(srcDesc.Format);

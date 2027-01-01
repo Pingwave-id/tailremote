@@ -61,9 +61,6 @@ extern tv::FlatMap<std::wstring, PeerWakeFeedback> peerWakeFeedback;
 inline bool peerHasAction(const Peer &peer) {
     return peer.available || peer.canWake;
 }
-inline bool peerHasAction(const Peer &peer) {
-    return peer.available || peer.canWake;
-}
 inline std::wstring peerFeedbackKey(const Peer &p) {
     return !p.dns.empty() ? p.dns : tv::i18n::toWide(p.id);
 }

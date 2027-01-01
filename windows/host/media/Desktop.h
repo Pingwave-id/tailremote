@@ -177,6 +177,7 @@ private:
     ComPtr<ID3D11ShaderResourceView> cachedSrcSrv_;
     DXGI_FORMAT cachedSrcFormat_ = DXGI_FORMAT_UNKNOWN;
     ComPtr<ID3D11Texture2D> composited_;
+    ComPtr<ID3D11ShaderResourceView> compositedSrv_;
     ComPtr<IDXGISurface1> compositedSurface_;
     ComPtr<ID3D11RenderTargetView> compositedRtv_;
     int width_, height_;
