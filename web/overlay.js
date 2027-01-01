@@ -178,7 +178,7 @@ export function initOverlay({
   let hudTimer;
   let hudPrev = null;
   let hudPath = '';
-  let hudPathSession = null;
+
   let hudPathFetchedAt = 0;
   const weakNet = createWeakNetworkDetector();
   let weakNetSession = null;
@@ -288,6 +288,8 @@ export function initOverlay({
     hudPrev = null;
     hudPath = '';
     hudPathFetchedAt = 0;
+    const current = getCurrent();
+    if (current) current.hdr = false;
     $('statsHudText').textContent = t('hud.connecting');
     $('statsHudDot').className = 'hudDot';
   };
@@ -304,12 +306,12 @@ export function initOverlay({
     }
     const sampleHud = async () => {
       if (document.visibilityState !== 'visible') return;
+      const generation = hudGeneration;
       const session = getCurrent();
       if (!session) {
         setRevealNetState('ok');
         setRevealRelayState('');
         hudPath = '';
-        hudPathSession = null;
         if (weakNetSession !== null) {
           weakNet.reset();
           weakNetSession = null;
@@ -328,12 +330,13 @@ export function initOverlay({
       }
       if (session.id && session.pc.connectionState === 'connected') {
         const nowMs = Date.now();
-        if (hudPathSession !== session || nowMs - hudPathFetchedAt >= 5000) {
-          hudPathSession = session;
+        if (nowMs - hudPathFetchedAt >= 5000) {
           hudPathFetchedAt = nowMs;
           api('/api/sessions/' + encodeURIComponent(session.id) + '/stats')
             .then((rec) => {
-              if (getCurrent() !== session) return;
+              if (generation !== hudGeneration || getCurrent() !== session) return;
+              if (rec.framesEncoded === 0) hudPathFetchedAt = 0;
+              session.hdr = rec.hdr === true;
               hudPath = rec.networkPath || '';
               setRevealRelayState(hudPath);
             })
@@ -342,7 +345,7 @@ export function initOverlay({
       }
       try {
         const report = await session.pc.getStats();
-        if (session !== getCurrent()) return;
+        if (generation !== hudGeneration || session !== getCurrent()) return;
         recordRtcStats?.(report, session.pc);
         let videoIn, codec, selectedPairId, fallbackPair;
         for (const s of report.values()) {
@@ -411,8 +414,9 @@ export function initOverlay({
             ? formatNetworkPath(hudPath)
             : null;
         const host = getHost();
+        const name = codec?.mimeType?.split('/')[1]?.toUpperCase();
         const parts = [
-          codec?.mimeType ? codec.mimeType.split('/')[1]?.toUpperCase() : null,
+          /^(H\.?265|HEVC)$/.test(name) ? (session.hdr ? 'H.265 HDR' : 'H.265') : name,
           host && !host.supportsQualityMode ? 'TailVision off' : null,
           fps !== null ? fps + ' fps' : null,
           rtt !== null ? rtt + ' ms' : null,
