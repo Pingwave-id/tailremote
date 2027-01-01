@@ -1,4 +1,5 @@
 #include "HostInternal.h"
+#include "media/Encoder.h"
 #include "DisplayModes.h"
 #include "Service.h"
 #include "VirtualDisplay.h"
@@ -216,6 +217,7 @@ void registerCommonRoutes(http::Server& srv, bool isDirect, const bool& test,
                .set("url", net.authority.empty() ? std::string() : "https://" + net.authority)
                .set("screenRecording", !outputs.empty())
                .set("accessibility", true);
+        if (tailVisionEnabled()) payload.set("supportsQualityMode", true);
         auto codecs = payload.addArr("codecs");
         if (rtc.hevcSupported()) codecs.push("H265");
         codecs.push("H264");
@@ -260,6 +262,7 @@ void registerCommonRoutes(http::Server& srv, bool isDirect, const bool& test,
                 .set("height", d.height)
                 .set("fps", d.fps)
                 .set("framesEncoded", d.framesEncoded);
+            if (tailVisionEnabled()) item.set("dataSaver", d.dataSaver);
             if (!d.encoder.empty()) item.set("encoder", d.encoder);
             if (!d.capture.empty()) item.set("capture", d.capture);
             if (!d.colorConvert.empty()) item.set("colorConvert", d.colorConvert);

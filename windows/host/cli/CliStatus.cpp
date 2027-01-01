@@ -166,6 +166,7 @@ int emitStatus(const JsonDoc& statusDoc, bool includePeers) {
         }
         std::fprintf(stdout, "Host:     %s\n", hostLine.c_str());
     }
+    std::fprintf(stdout, "TailVision: %s\n", status.boolean("supportsQualityMode", false) ? "on" : "off");
     std::fprintf(stdout, "Status:   %s\n", ready ? "Ready" : "Action required");
     std::fprintf(stdout, "URL:      %s\n", url.empty() ? "(unavailable)" : url.c_str());
     if (directEnabled) {

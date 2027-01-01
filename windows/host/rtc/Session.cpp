@@ -1,4 +1,5 @@
 #include "Session.h"
+#include "video_budget.h"
 #include "Json.h"
 #include "media/MediaClock.h"
 #include "media/TimerResolution.h"
@@ -234,6 +235,10 @@ void Session::startVideoLocked(VideoCodec codec, H264Profile h264Profile, Captur
         },
         [this](const char* shape) {
             sendMessage(std::string(R"({"type":"cursor-shape","cursor":")") + shape + R"("})");
+        },
+        [this](PixelSize size) {
+            std::lock_guard lock(videoMutex_);
+            if (size != encodedSize_) updateLimitLocked(size);
         });
     std::lock_guard lock(videoMutex_);
     video_ = std::move(pipeline);
@@ -259,7 +264,7 @@ void Session::syncAudioLocked(bool wantAudio) {
 bool Session::answer(const std::string& offer, const std::string& ip, bool audio,
                      std::string& sdpOut, std::string& errOut,
                      const std::string& codec, const std::string& preferredCodec, bool direct,
-                     int hevcLevel, int maxWidth, int maxHeight) {
+                     int hevcLevel, int maxWidth, int maxHeight, bool dataSaver) {
     std::lock_guard lock(negotiation_);
     if (!transport_) {
         errOut = "Session is closed";
@@ -338,6 +343,7 @@ bool Session::answer(const std::string& offer, const std::string& ip, bool audio
         const PixelSize fitted = fittedPixelSize(nativeW, nativeH, fps_, fitPolicy_.limits,
                                                  fitPolicy_.maxWidth, fitPolicy_.maxHeight);
         startBitrate_ = std::clamp(int(double(fitted.width) * double(fitted.height) * fps_ * kStartBitrateBpp), 1500000, 16000000);
+        configureStream(fps_, maxBitrate_, dataSaver, fitted);
         startVideoLocked(encCodec, h264Profile, fitPolicy_);
         syncAudioLocked(audio && st.audio_enabled != 0);
     } else {
@@ -364,34 +370,36 @@ bool Session::answer(const std::string& offer, const std::string& ip, bool audio
     return true;
 }
 
-void Session::configureStream(int fps, int cap) {
-    fps_ = fps;
-    maxBitrate_ = cap;
-    const int clampedCap = std::max(kMinBitrateBps, cap);
-    rateConfigured_ = true;
-    {
-        std::lock_guard lock(videoMutex_);
-        maxBitrateLimit_ = clampedCap;
-        if (lastTargetBitrate_ > clampedCap) {
-            lastTargetBitrate_ = clampedCap;
-        }
-        const int target = hasTransportTarget_
-            ? std::clamp(lastTargetBitrate_, kMinBitrateBps, clampedCap)
-            : std::clamp(startBitrate_, kMinBitrateBps, clampedCap);
-        if (video_) {
-            video_->setTargetBitrate(target);
-        }
-    }
-    if (transport_) {
-        tailrtc_set_bitrate_limits(transport_, static_cast<uint32_t>(kMinBitrateBps),
-                                   static_cast<uint32_t>(clampedCap));
+void Session::updateLimitLocked(PixelSize pixels) {
+    encodedSize_ = pixels;
+    tr_video_budget_t budget{static_cast<uint32_t>(std::max(kMinBitrateBps, maxBitrate_)), dataSaver_};
+    const int cap = static_cast<int>(tr_video_limit(budget, pixels.width, pixels.height, static_cast<uint16_t>(fps_)));
+    if (maxBitrateLimit_ != cap) {
+        maxBitrateLimit_ = cap;
+        lastTargetBitrate_ = std::min(lastTargetBitrate_, cap);
+        if (video_ && video_->targetBitrate() > cap) video_->setTargetBitrate(cap);
+        tailrtc_set_bitrate_limits(transport_, kMinBitrateBps, static_cast<uint32_t>(cap));
     }
     std::lock_guard lock(stats->mutex);
-    stats->captureFps.store(fps, std::memory_order_relaxed);
+    stats->captureFps.store(fps_, std::memory_order_relaxed);
     stats->maxBitrate = cap;
+    stats->motionLimit.store(dataSaver_ ? tr_video_motion_limit(cap) : 0, std::memory_order_relaxed);
 }
 
-bool Session::updateStream(std::optional<int> fps, std::optional<int> cap, std::optional<bool> showCursor, std::string* err, std::optional<PixelSize> maxSize) {
+void Session::configureStream(int fps, int cap, bool dataSaver, std::optional<PixelSize> pixels) {
+    std::lock_guard lock(videoMutex_);
+    fps_ = fps;
+    maxBitrate_ = cap;
+    dataSaver_ = dataSaver;
+    rateConfigured_ = true;
+    updateLimitLocked(pixels.value_or(encodedSize_));
+    if (video_) {
+        const int target = hasTransportTarget_ ? lastTargetBitrate_ : startBitrate_;
+        video_->setTargetBitrate(std::clamp(target, kMinBitrateBps, maxBitrateLimit_));
+    }
+}
+
+bool Session::updateStream(std::optional<int> fps, std::optional<int> cap, std::optional<bool> showCursor, std::string* err, std::optional<PixelSize> maxSize, std::optional<bool> dataSaver) {
     std::lock_guard lock(negotiation_);
     if (!rateConfigured_) {
         if (err) *err = "Stream is not ready";
@@ -405,23 +413,29 @@ bool Session::updateStream(std::optional<int> fps, std::optional<int> cap, std::
     }
     if (showCursor) stats->showCursor.store(*showCursor, std::memory_order_relaxed);
     const int nextFps = fps.value_or(fps_), nextCap = cap.value_or(maxBitrate_);
-    if (fps_ != nextFps || maxBitrate_ != nextCap) configureStream(nextFps, nextCap);
+    const bool nextSaver = dataSaver.value_or(dataSaver_);
+    if (fps_ != nextFps || maxBitrate_ != nextCap || dataSaver_ != nextSaver)
+        configureStream(nextFps, nextCap, nextSaver);
     return true;
 }
 
 bool Session::switchDisplay(Display display, std::optional<int> fps, std::optional<int> cap,
                             std::optional<bool> showCursor,
-                            std::optional<std::string> expectedDisplayId) {
+                            std::optional<std::string> expectedDisplayId, std::optional<bool> dataSaver) {
     std::lock_guard lock(negotiation_);
     if (closed_.load(std::memory_order_acquire) || !rateConfigured_) return false;
     if (expectedDisplayId && display_.id != *expectedDisplayId && display_.id != display.id) return true;
     VideoPipeline* vp = nullptr;
+    PixelSize previousSize;
     {
         std::lock_guard vlock(videoMutex_);
         vp = video_.get();
+        previousSize = encodedSize_;
     }
     if (!vp) return false;
 
+    const bool prevSaver = dataSaver_;
+    const bool nextSaver = dataSaver.value_or(dataSaver_);
     const int prevFps = fps_;
     const int prevCap = maxBitrate_;
     const int prevStartBitrate = startBitrate_;
@@ -434,17 +448,18 @@ bool Session::switchDisplay(Display display, std::optional<int> fps, std::option
     const PixelSize fitted = fittedPixelSize(nativeW, nativeH, nextFps, fitPolicy_.limits,
                                              fitPolicy_.maxWidth, fitPolicy_.maxHeight);
     startBitrate_ = std::clamp(int(double(fitted.width) * double(fitted.height) * nextFps * kStartBitrateBpp), 1500000, 16000000);
-    const bool rateChanged = (fps_ != nextFps || maxBitrate_ != nextCap || startBitrate_ != prevStartBitrate);
+    const bool rateChanged = (fps_ != nextFps || maxBitrate_ != nextCap || startBitrate_ != prevStartBitrate ||
+                              prevSaver != nextSaver || (nextSaver && previousSize != fitted));
     if (showCursor) stats->showCursor.store(*showCursor, std::memory_order_relaxed);
     if (rateChanged) {
-        configureStream(nextFps, nextCap);
+        configureStream(nextFps, nextCap, nextSaver, fitted);
     }
 
     if (!vp->switchDisplay(display)) {
         startBitrate_ = prevStartBitrate;
         stats->showCursor.store(prevCursor, std::memory_order_relaxed);
         if (rateChanged) {
-            configureStream(prevFps, prevCap);
+            configureStream(prevFps, prevCap, prevSaver, previousSize);
         }
         return false;
     }
@@ -521,6 +536,7 @@ SessionDiag Session::diagnostics() const {
     d.width = stats->width;
     d.height = stats->height;
     d.fps = stats->captureFps.load(std::memory_order_relaxed);
+    d.dataSaver = stats->motionLimit.load(std::memory_order_relaxed) != 0;
     d.framesEncoded = stats->frames;
     return d;
 }

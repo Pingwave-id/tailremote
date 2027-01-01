@@ -1,4 +1,5 @@
 #include "RtcMedia.h"
+#include "video_budget.h"
 #include "../media/MediaClock.h"
 #include "../media/CapturePolicy.h"
 #include "../media/DesktopSync.h"
@@ -21,10 +22,11 @@ VideoPipeline::VideoPipeline(Display display,
                              std::function<void(RECT)> onBoundsChanged,
                              std::function<void()> onFatalStop,
                              std::function<void(bool)> onCursorEmbedded,
-                             std::function<void(const char*)> onCursorShape)
+                             std::function<void(const char*)> onCursorShape,
+                            std::function<void(PixelSize)> onSize)
     : targetBitrate_(std::max(300000, initialBitrate)) {
     worker_ = std::jthread([this, display, stats = std::move(stats), codec, h264Profile, fitPolicy,
-                            onPacket = std::move(onPacket),
+                            onPacket = std::move(onPacket), onSize = std::move(onSize),
                             onBoundsChanged = std::move(onBoundsChanged),
                             onFatalStop = std::move(onFatalStop),
                             onCursorEmbedded = std::move(onCursorEmbedded),
@@ -206,6 +208,7 @@ VideoPipeline::VideoPipeline(Display display,
                         completedSeq_ = pendingSeq;
                         switchOk_ = true;
                     }
+                    if (onSize) onSize({desktop->width(), desktop->height()});
                     {
                         std::lock_guard lock(stats->mutex);
                         stats->backend = implementation;
@@ -237,6 +240,7 @@ VideoPipeline::VideoPipeline(Display display,
                     }
 
                     bool valid = false;
+                    uint64_t lastContentUs = 0;
                     int settleRemaining = 0;
                     bool settleRefreshPending = false;
                     int lastPacedFps = 0;
@@ -343,7 +347,7 @@ VideoPipeline::VideoPipeline(Display display,
                         bool encoded = false;
                         // Resend a still frame on a fast post-motion settle burst, then every 250 ms.
                         if (valid && (changed || kfPending || now - lastSent >= stillInterval())) {
-                            const int rate = std::max(300000, targetBitrate_.load(std::memory_order_relaxed));
+                            int rate = std::max(300000, targetBitrate_.load(std::memory_order_relaxed));
                             bool key = stats->forceKeyFrame.exchange(false, std::memory_order_acq_rel);
                             // One intra refresh after motion settles so static text re-encodes
                             // instead of predicting indefinitely from a soft motion frame.
@@ -356,6 +360,11 @@ VideoPipeline::VideoPipeline(Display display,
                             if (encoder && (fps > openedFps || fps * 2 < openedFps || encoderForCpuInput != desktop->isSoftwareCapture())) {
                                 encoder.reset();
                                 failed.clear();
+                            }
+                            if (!encoder && onSize) onSize({desktop->width(), desktop->height()});
+                            if (changed) {
+                                rate = tr_video_frame_rate(&lastContentUs, desktop->captureTimeNs() / 1000,
+                                    fps, rate, stats->motionLimit.load(std::memory_order_relaxed), key || !encoder);
                             }
                             auto encStart = std::chrono::steady_clock::now();
                             std::string encErr;

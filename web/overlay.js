@@ -410,8 +410,10 @@ export function initOverlay({
           hudPath.startsWith('relay:') || hudPath === 'peer-relay'
             ? formatNetworkPath(hudPath)
             : null;
+        const host = getHost();
         const parts = [
           codec?.mimeType ? codec.mimeType.split('/')[1]?.toUpperCase() : null,
+          host && !host.supportsQualityMode ? 'TailVision off' : null,
           fps !== null ? fps + ' fps' : null,
           rtt !== null ? rtt + ' ms' : null,
           relayLabel,
