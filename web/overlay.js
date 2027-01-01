@@ -141,6 +141,7 @@ const UPDATED_VERSION_KEY = 'tailremote-updated-version';
 export let completedUpdateVersion = null;
 export let receiveHostUpdate;
 export let refreshHud;
+export let resetHud;
 export let resetWeakNetworkDetector;
 export let showConnection;
 export let clearSlowConnect;
@@ -281,9 +282,19 @@ export function initOverlay({
     weakNetSession = getCurrent() || null;
   };
 
+  let hudGeneration = 0;
+  resetHud = () => {
+    ++hudGeneration;
+    hudPrev = null;
+    hudPath = '';
+    hudPathFetchedAt = 0;
+    $('statsHudText').textContent = t('hud.connecting');
+    $('statsHudDot').className = 'hudDot';
+  };
+
   refreshHud = () => {
     clearInterval(hudTimer);
-    hudPrev = null;
+    resetHud();
     const hud = $('statsHud');
     const showHud = Boolean(getPrefs()?.hud);
     hud.hidden = !showHud;
