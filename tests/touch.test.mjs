@@ -362,13 +362,13 @@ test('trackpad tap, move, and 480ms long-press drag', () => {
     assert.equal(h.pointerEvents.some((e) => e.action === 'down'), false);
     assert.equal(h.state.buttons, 0);
 
-    // Hold >= 480ms enters drag mode, moves while held, releases on touchend
+    // Hold >= 480ms arms drag (holdReady, no button yet); moving enters drag, releases on touchend
     h.pointerEvents.length = 0;
     h.dispatchTouch('touchstart', [[200, 400]]);
     clock.advance(479);
     assert.equal(h.pointerEvents.some((e) => e.action === 'down'), false);
     clock.advance(1);
-    assert.equal(h.state.buttons, 1);
+    assert.equal(h.state.buttons, 0);
     h.dispatchTouch('touchmove', [[240, 410]]);
     h.dispatchTouch('touchend', []);
     assert.equal(h.state.buttons, 0);
@@ -408,11 +408,11 @@ test('direct mode tap and drag emit expected pointer transitions', () => {
     h.dispatchTouch('touchend', []);
     assert.equal(h.state.buttons, 0);
 
-    // Direct hold >= 380ms enters drag mode, moves while held, releases on touchend
+    // Direct hold >= 380ms arms drag (holdReady, no button yet); moving enters drag, releases on touchend
     h.pointerEvents.length = 0;
     h.dispatchTouch('touchstart', [[cx, cy]]);
     clock.advance(380);
-    assert.equal(h.state.buttons, 1);
+    assert.equal(h.state.buttons, 0);
     h.dispatchTouch('touchmove', [[cx + 20, cy + 10]]);
     h.dispatchTouch('touchend', []);
     assert.equal(h.state.buttons, 0);
@@ -458,6 +458,8 @@ test('touchcancel mid-drag releases button with zero stuck buttons', () => {
     h.pointerEvents.length = 0;
     h.dispatchTouch('touchstart', [[200, 400]]);
     clock.advance(480);
+    assert.equal(h.state.buttons, 0);
+    h.dispatchTouch('touchmove', [[220, 400]]);
     assert.equal(h.state.buttons, 1);
     h.dispatchTouch('touchcancel', []);
     assert.equal(h.state.buttons, 0);
