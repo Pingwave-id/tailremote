@@ -273,7 +273,8 @@ static int nack_spans_video_gap(const tailrtc_t *rtc, const uint16_t *seqs, size
 
 static void handle_nack_retransmissions(tailrtc_t *rtc,
                                         const uint16_t *seqs,
-                                        size_t seq_count)
+                                        size_t seq_count,
+                                        int retain)
 {
     if (rtc->offer.rtx_pt == 0 || !rtc->has_remote_addr ||
         !atomic_load_explicit(&rtc->connected, memory_order_acquire)) {
@@ -284,8 +285,7 @@ static void handle_nack_retransmissions(tailrtc_t *rtc,
         return;
     }
 
-    double max_burst_bytes = 65536.0;
-    refill_pacer_tokens(rtc, NULL, &max_burst_bytes, NULL);
+    refill_pacer_tokens(rtc, NULL, NULL, NULL);
 
     int congested = (rtc->bwe.bw_state == TAILRTC_BW_OVERUSE ||
                      rtc->bwe.rate_state == 2 ||
@@ -307,7 +307,6 @@ static void handle_nack_retransmissions(tailrtc_t *rtc,
 
     if (rtc->last_audio_send_us) {
         rtx_burst = 4096.0;
-        if (!rtc->rtx_remaining) return;
         rtx_max_pkts = rtc->rtx_remaining;
     }
     double rtx_min_tokens = -rtx_burst;
@@ -317,12 +316,18 @@ static void handle_nack_retransmissions(tailrtc_t *rtc,
     int missing_from_history = 0;
     _Alignas(4) uint8_t rtx_buf[TAILRTC_SLAB_SLOT_SIZE];
 
-    for (size_t i = 0; i < seq_count; i++) {
-        if (rtc->pacer_tokens_bytes <= rtx_min_tokens) {
-            break;
-        }
-        uint16_t orig_seq = seqs[i];
+    uint64_t last_kf = atomic_load_explicit(&rtc->last_kf_req_ms, memory_order_relaxed);
+    const int pending = seqs == rtc->rtx_pending;
+    int prioritize_new = !pending &&
+        (rtc->last_audio_send_us || atomic_load_explicit(&rtc->pace_video_bursts, memory_order_relaxed));
+    size_t end = prioritize_new ? 2 * seq_count : seq_count;
+    for (size_t i = 0; i < end; i++) {
+        int full = rtx_pkts >= rtx_max_pkts || rtc->pacer_tokens_bytes <= rtx_min_tokens;
+        if (full && (!rtc->last_audio_send_us || !retain ||
+                     rtc->rtx_pending_count == sizeof(rtc->rtx_pending) / sizeof(uint16_t))) break;
+        uint16_t orig_seq = seqs[i < seq_count ? i : i - seq_count];
         tailrtc_rtp_hist_entry_t *entry = &rtc->rtp_history[orig_seq & TAILRTC_HISTORY_MASK];
+        if ((full || pending) && entry->send_ms <= last_kf) continue;
         if (!entry->valid || entry->seq != orig_seq) {
             missing_from_history = 1;
             continue;
@@ -336,6 +341,13 @@ static void handle_nack_retransmissions(tailrtc_t *rtc,
             continue;
         }
 
+        if (full) {
+            if (entry->last_rtx_ms && now_ms - entry->last_rtx_ms < rtt_est) continue;
+            unsigned j = 0;
+            while (j < rtc->rtx_pending_count && rtc->rtx_pending[j] != orig_seq) j++;
+            if (j == rtc->rtx_pending_count) rtc->rtx_pending[rtc->rtx_pending_count++] = orig_seq;
+            continue;
+        }
         int has_twcc = (entry->twcc_offset >= 16u &&
                         (size_t)entry->twcc_offset + 2u <= entry->hdr_len);
         uint16_t cand_twcc_seq = rtc->twcc_seq;
@@ -378,9 +390,6 @@ static void handle_nack_retransmissions(tailrtc_t *rtc,
             entry->last_rtx_ms = now_ms;
             rtx_pkts++;
             rtx_bytes += (uint64_t)sent;
-            if (rtx_pkts >= rtx_max_pkts) {
-                break;
-            }
         }
     }
 
@@ -439,10 +448,12 @@ void tailrtc_handle_rtcp_packet(tailrtc_t *rtc, uint8_t *rx_buf, size_t len)
         }
         if (ev.got_nack && ev.nack_seq_count > 0) {
             tailrtc_drain_audio_ring(rtc);
-            if (ev.nack_seq_count >= 4u && nack_spans_video_gap(rtc, ev.nack_seqs, ev.nack_seq_count)) {
+            int gap = ev.nack_seq_count >= 4u && nack_spans_video_gap(rtc, ev.nack_seqs, ev.nack_seq_count);
+            if (gap) {
+                rtc->rtx_pending_count = 0;
                 tailrtc_fire_request_keyframe(rtc);
             }
-            handle_nack_retransmissions(rtc, ev.nack_seqs, ev.nack_seq_count);
+            handle_nack_retransmissions(rtc, ev.nack_seqs, ev.nack_seq_count, !gap);
         }
         if (ev.got_twcc && ev.twcc_pkt && ev.twcc_len >= 20u) {
             uint32_t new_bps = 0;
@@ -612,6 +623,7 @@ int tailrtc_drain_tx_slab(tailrtc_t *rtc)
         }
         rtc->has_protected_slot = 0;
         rtc->tx_mid_frame = 0;
+        rtc->rtx_pending_count = 0;
         atomic_store_explicit(&rtc->slab_kf_pending, 0, memory_order_release);
         atomic_store_explicit(&rtc->slab_oversized_stepdown, 0, memory_order_release);
         return 0;
@@ -620,6 +632,16 @@ int tailrtc_drain_tx_slab(tailrtc_t *rtc)
     tailrtc_srtp_t *srtp = atomic_load_explicit(&rtc->srtp, memory_order_acquire);
     if (!srtp) {
         return 0;
+    }
+
+    if (rtc->rtx_pending_count && rtc->rtx_remaining) {
+        unsigned count = rtc->rtx_pending_count;
+        rtc->rtx_pending_count = 0;
+        if (rtc->last_audio_send_us &&
+            atomic_load_explicit(&rtc->audio_enabled, memory_order_acquire) &&
+            atomic_load_explicit(&rtc->video_enabled, memory_order_acquire)) {
+            handle_nack_retransmissions(rtc, rtc->rtx_pending, count, 1);
+        }
     }
 
     /* Refill pacer token bucket. */

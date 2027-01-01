@@ -512,6 +512,8 @@ struct tailrtc_s {
 
     /* I/O-thread-only TX/RTX/BWE/Pacer state (zero lock contention on hot path) */
     unsigned rtx_remaining;
+    unsigned rtx_pending_count;
+    uint16_t rtx_pending[40];
     uint16_t rtx_seq;
     uint16_t twcc_seq;
     int has_protected_slot;
