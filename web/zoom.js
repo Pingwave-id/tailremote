@@ -106,7 +106,7 @@ export function createZoom(stage, video) {
     return Math.min(36, viewport.width * 0.12);
   }
 
-  function offsetX(start, viewLength, imageLength, s) {
+  function boundsX(viewLength, imageLength, s) {
     const slack = getSideSlack() * overscrollFactor(s);
     const centered = (viewLength - imageLength) / 2;
     return [Math.min(centered, viewLength - imageLength - slack), Math.max(centered, slack)];
@@ -130,10 +130,7 @@ export function createZoom(stage, video) {
   }
 
   function offsetY(start, viewLength, imageLength, s) {
-    const centered = (viewLength - imageLength) / 2;
-    const minY = Math.min(centered, viewLength - imageLength - effectiveBottomSlack(s));
-    const maxY = Math.max(centered, getTopSlack() * overscrollFactor(s));
-    return Math.max(minY, Math.min(maxY, start));
+    return clampAxis(start, boundsY(viewLength, imageLength, s));
   }
 
   let onChange = null;
