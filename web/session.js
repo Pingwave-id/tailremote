@@ -1,6 +1,6 @@
 import { createJitterBufferController, setViewerOffer, supportsEfficientHEVC } from './codec.js';
 import { createPlaybackController } from './playback.js';
-import { api } from './api.js';
+import { api, getClientId } from './api.js';
 import { resolveOfferMaxSize } from './display-mode.js';
 import { t } from './i18n.js';
 import { inputSender } from './input.js';
@@ -412,7 +412,7 @@ export function initSession({
       session.stopInputRecovery = () => { channel.onclose = channel.onerror = null; };
       startSlowConnectDiag(session);
       const onDisplayConfigChanged = onDisplayChange(session);
-      const directionSwitched = () => {
+      const directionSwitched = (reason = t('conn.directionSwitched')) => {
         if (current !== session) return;
         suppressAutoReconnect = true;
         clearAutoReconnect(true);
@@ -427,7 +427,7 @@ export function initSession({
         session.pc.close();
         video.srcObject = null;
         resetRemoteCursor();
-        showConnection(t('conn.directionSwitched'), true);
+        showConnection(reason, true);
       };
       channel.onmessage = async ({ data }) => {
         if (session !== current) return;
@@ -467,7 +467,7 @@ export function initSession({
           await onDisplayConfigChanged();
           return;
         }
-        if (data === 'direction-switched') directionSwitched();
+        if (data === 'direction-switched' || data === 'session-replaced') directionSwitched(data === 'session-replaced' ? t('conn.lost') : t('conn.directionSwitched'));
       };
       const stream = new MediaStream();
       let firstFrameReady = false;
@@ -728,6 +728,7 @@ export function initSession({
         fps: requestFps,
         audio: prefs.audio,
         showCursor: false,
+        clientId: getClientId(),
       };
       if (prefs.dataSaver) request.maxBitrateMbps = 3;
       if (prefs.codec !== 'auto') request.codec = prefs.codec;
