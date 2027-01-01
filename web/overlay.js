@@ -183,7 +183,9 @@ export function initOverlay({
   let aiCopyResetTimer = null;
   let slowConnectTimer;
   let slowConnectPoll;
-  let activeTouchCursorShape = 'default';
+  let onPlaybackResume = null;
+  let connectionShowSeq = 0;
+  activeTouchCursorShape = 'default';
 
   completedUpdateVersion = readStorage('sessionStorage', UPDATED_VERSION_KEY);
   removeStorage('sessionStorage', UPDATED_VERSION_KEY);
@@ -446,8 +448,18 @@ export function initOverlay({
     return `Troubleshoot this issue using https://tailremote.com/SKILL.md:\nPlatform: ${platform}\nVersion: ${version}\nContext: ${ctx}\nError: ${err}\nStatus: ${status}`;
   }
 
-  showConnection = (title, failed = false, aiDiag = null) => {
+  const clearPlaybackResume = () => {
+    const hadResume = Boolean(onPlaybackResume) || $('connection').classList.contains('resume-needed');
+    onPlaybackResume = null;
+    $('connection').classList.remove('resume-needed');
+    $('resumeVideo').hidden = true;
+    return hadResume;
+  };
+
+  const showConnection = (title, failed = false, aiDiag = null) => {
     if (hostUpdating) return;
+    const seq = ++connectionShowSeq;
+    clearPlaybackResume();
     $('connectionSub').hidden = true;
     clearConnectOverlay();
     $('connection').hidden = false;
@@ -479,7 +491,31 @@ export function initOverlay({
     reveal();
   };
 
-  clearSlowConnect = () => {
+  const showPlaybackResume = (onResume) => {
+    if (hostUpdating) return;
+    clearSlowConnect();
+    clearConnectOverlay();
+    if ($('connection').classList.contains('resume-needed') && !$('connection').hidden) {
+      onPlaybackResume = onResume;
+      return;
+    }
+    showConnection(t('conn.resumeTitle'), false);
+    onPlaybackResume = onResume;
+    $('connection').classList.add('resume-needed');
+    $('connectionSub').textContent = t('conn.resumeSub');
+    $('connectionSub').hidden = false;
+    $('resumeVideo').hidden = false;
+  };
+
+  const triggerPlaybackResume = () => {
+    const resume = onPlaybackResume;
+    if (!resume) return;
+    const host = getHost();
+    showConnection(host?.name ? t('conn.connectingTo', { name: host.name }) : t('conn.connecting'), false);
+    resume();
+  };
+
+  const clearSlowConnect = () => {
     clearTimeout(slowConnectTimer);
     clearInterval(slowConnectPoll);
     slowConnectTimer = null;
@@ -490,8 +526,15 @@ export function initOverlay({
 
   startSlowConnectDiag = (session) => {
     clearSlowConnect();
+    const isStale = () => (
+      hostUpdating ||
+      getCurrent() !== curSession ||
+      $('connection').hidden ||
+      $('connection').classList.contains('failed') ||
+      Boolean(onPlaybackResume)
+    );
     const updateDiag = async () => {
-      if (hostUpdating || getCurrent() !== session || $('connection').hidden || $('connection').classList.contains('failed')) {
+      if (isStale()) {
         clearSlowConnect();
         return;
       }
@@ -500,7 +543,11 @@ export function initOverlay({
       const pkts = diag?.packetsReceived || 0;
       const decoded = diag?.framesDecoded || 0;
       const codecMime = diag?.codec || '';
-      if (hostUpdating || getCurrent() !== session || $('connection').hidden || $('connection').classList.contains('failed')) return;
+      if (isStale()) return;
+      if ((ice === 'connected' || ice === 'completed') && decoded > 0 && $('screen')?.paused && !curSession.isPlayInFlight?.()) {
+        curSession.resumeVideo?.();
+        if (isStale()) return;
+      }
       const sub = $('connectionSub');
       if (ice !== 'connected' && ice !== 'completed') {
         sub.textContent = t('conn.diagIce');
@@ -672,6 +719,11 @@ export function initOverlay({
     }
   };
 
+  $('connection').addEventListener('click', (e) => {
+    if (!onPlaybackResume || e.target.closest('button:not(#resumeVideo), a, input, form')) return;
+    triggerPlaybackResume();
+  });
+
   $('copyForAI').onclick = async () => {
     const diag = lastAIDiag;
     if (!diag) return;
@@ -697,4 +749,27 @@ export function initOverlay({
     }
     if (getPrefs()) refreshHud();
   });
+
+  return {
+    get hostUpdating() {
+      return hostUpdating;
+    },
+    get completedUpdateVersion() {
+      return completedUpdateVersion;
+    },
+    clearCompletedUpdateVersion,
+    receiveHostUpdate,
+    refreshHud,
+    resetHud,
+    resetWeakNetworkDetector,
+    showConnection,
+    showPlaybackResume,
+    clearPlaybackResume,
+    clearSlowConnect,
+    startSlowConnectDiag,
+    showAuth,
+    showLocked,
+    subscribeRtcStats,
+    getLatestRtcStats,
+  };
 }

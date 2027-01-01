@@ -11,6 +11,7 @@ import { installPanels } from './panels.js';
 import {
   $,
   clearCompletedUpdateVersion,
+  clearPlaybackResume,
   completedUpdateVersion,
   hostUpdating,
   initOverlay,
@@ -19,6 +20,7 @@ import {
   resetWeakNetworkDetector,
   showAuth,
   showConnection,
+  startSlowConnectDiag,
 } from './overlay.js';
 import {
   claimTab,
@@ -463,7 +465,12 @@ function startViewer() {
           if (prevSession.switching) prevSession.switching = null;
         }
         if (!isSelectionCurrent(generation) || current !== prevSession) return;
+        refreshHud();
         claimTab(display.id);
+        if (clearPlaybackResume?.() || prevSession.isPlaybackBlocked?.()) {
+          showConnection(host?.name ? t('conn.connectingTo', { name: host.name }) : t('conn.connecting'), false);
+          startSlowConnectDiag(prevSession);
+        }
         prevSession.applyAudio?.();
         prevSession.sendRaw?.('request-keyframe');
         return;

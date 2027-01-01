@@ -16,6 +16,7 @@ import {
   setTouchCursorShape,
   showAuth,
   showConnection,
+  showPlaybackResume,
   startSlowConnectDiag,
 } from './overlay.js';
 import { createPresentationWatchdog } from './presentation-watchdog.js';
@@ -612,6 +613,30 @@ export function initSession({
         if (current !== session || video.srcObject !== stream) return;
         playback.unlock();
       };
+      const showPlaybackResumePrompt = () => {
+        clearFirstFrameWatchdog(session, false);
+        showPlaybackResume(() => {
+          if (current !== session) return;
+          playback.play(true);
+          startSlowConnectDiag(session);
+          scheduleFirstFrameWatchdog();
+        });
+      };
+      const playback = createVideoPlaybackController({
+        video,
+        stream,
+        isActive: () => current === session,
+        isSuppressed: () => Boolean(hostUpdating),
+        wantsAudio: () => Boolean(getPrefs()?.audio),
+        refreshSound,
+        onBlocked: showPlaybackResumePrompt,
+      });
+      const ensureVideoPlaying = playback.play;
+      session.resumeVideo = playback.play;
+      session.isPlaybackBlocked = playback.isBlocked;
+      session.isPlayInFlight = playback.isPlayInFlight;
+      session.applyAudio = playback.applyAudio;
+      session.tryAutoUnmute = playback.tryAutoUnmute;
       const jb = createJitterBufferController(pc, () => current === session);
       session.stopJb = jb.stop;
       const presentationWatchdog = createPresentationWatchdog({
@@ -629,7 +654,10 @@ export function initSession({
       session.stopPresentationWatchdog = presentationWatchdog.stop;
       session.resetPresentationWatchdog = presentationWatchdog.reset;
       session.onPresentationPause = presentationWatchdog.onPause;
-      session.onPresentationPlaying = presentationWatchdog.onPlaying;
+      session.onPresentationPlaying = () => {
+        playback.onPlaying();
+        presentationWatchdog.onPlaying();
+      };
       pc.ontrack = ({ track, receiver }) => {
         if (current !== session) return;
         stream.addTrack(track);
