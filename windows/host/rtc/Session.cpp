@@ -204,7 +204,7 @@ void Session::onDataChannelMessageCb(void* ud, const uint8_t* data, size_t len) 
     self->input_.receive(msg);
 }
 
-void Session::startVideoLocked(VideoCodec codec, H264Profile h264Profile, CaptureFitPolicy fitPolicy) {
+void Session::startVideoLocked(VideoCodec codec, H264Profile h264Profile, CaptureFitPolicy fitPolicy, bool hdr) {
     int initialRate = 0;
     {
         std::lock_guard lock(videoMutex_);
@@ -239,7 +239,8 @@ void Session::startVideoLocked(VideoCodec codec, H264Profile h264Profile, Captur
         [this](PixelSize size) {
             std::lock_guard lock(videoMutex_);
             if (size != encodedSize_) updateLimitLocked(size);
-        });
+        },
+        hdr);
     std::lock_guard lock(videoMutex_);
     video_ = std::move(pipeline);
     if (hasTransportTarget_) {
@@ -264,7 +265,7 @@ void Session::syncAudioLocked(bool wantAudio) {
 bool Session::answer(const std::string& offer, const std::string& ip, bool audio,
                      std::string& sdpOut, std::string& errOut,
                      const std::string& codec, const std::string& preferredCodec, bool direct,
-                     int hevcLevel, int maxWidth, int maxHeight, bool dataSaver) {
+                     int hevcLevel, int maxWidth, int maxHeight, bool dataSaver, bool hdr) {
     std::lock_guard lock(negotiation_);
     if (!transport_) {
         errOut = "Session is closed";
@@ -313,6 +314,7 @@ bool Session::answer(const std::string& offer, const std::string& ip, bool audio
         }
 
         tailrtc_set_preferred_codec(transport_, wantH265 ? "H265" : "H264");
+        tailrtc_set_prefer_h265_main10(transport_, hdr ? 1 : 0);
         const bool tailscaleOnly = !direct && ip != "127.0.0.1" && ip != "::1";
         tailrtc_set_tailscale_only(transport_, tailscaleOnly ? 1 : 0);
         tailrtc_set_bitrate_limits(transport_, 300000u, static_cast<uint32_t>(std::max(300000, maxBitrate_)));
@@ -344,7 +346,8 @@ bool Session::answer(const std::string& offer, const std::string& ip, bool audio
                                                  fitPolicy_.maxWidth, fitPolicy_.maxHeight);
         startBitrate_ = std::clamp(int(double(fitted.width) * double(fitted.height) * fps_ * kStartBitrateBpp), 1500000, 16000000);
         configureStream(fps_, maxBitrate_, dataSaver, fitted);
-        startVideoLocked(encCodec, h264Profile, fitPolicy_);
+        const bool hdrPipeline = hdr && negotiatedCodec_ == TAILRTC_CODEC_H265 && st.negotiated_h265_profile_id == 2;
+        startVideoLocked(encCodec, h264Profile, fitPolicy_, hdrPipeline);
         syncAudioLocked(audio && st.audio_enabled != 0);
     } else {
         const std::string newUfrag = extractSdpAttr(offer, "a=ice-ufrag:");
@@ -537,6 +540,7 @@ SessionDiag Session::diagnostics() const {
     d.height = stats->height;
     d.fps = stats->captureFps.load(std::memory_order_relaxed);
     d.dataSaver = stats->motionLimit.load(std::memory_order_relaxed) != 0;
+    d.hdr = stats->hdr;
     d.framesEncoded = stats->frames;
     return d;
 }

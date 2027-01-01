@@ -86,6 +86,7 @@ const DEFAULTS = {
   touch: 'mouse',
   view: 'fit',
   hud: false,
+  hdr: false,
 };
 
 startViewer();
@@ -476,6 +477,7 @@ function startViewer() {
     if (!isSelectionCurrent(generation)) return;
     const prevSession = current;
     const prevCodec = prefs?.codec;
+    const prevHdrActive = Boolean(prefs?.hdr && display?.hdr);
     display = next;
     syncCursorBaked();
     let saved = {};
@@ -491,6 +493,7 @@ function startViewer() {
     } else {
       prefs.dataSaver = Boolean(prefs.dataSaver);
     }
+    prefs.hdr = Boolean(prefs.hdr);
     prefs.codec = debugCodec;
     prefs.fps = streamMode(prefs).fps;
     const hostCodecs = Array.isArray(host.codecs) ? host.codecs : [];
@@ -521,6 +524,7 @@ function startViewer() {
       prevSession.pc?.connectionState === 'connected' &&
       !hostUpdating &&
       prevCodec === prefs.codec &&
+      prevHdrActive === Boolean(prefs.hdr && display.hdr) &&
       !(prefs.audio && !prevSession.audio) &&
       sameOfferMaxSize(prevSession.offerMaxSize, resolveOfferMaxSize(touchViewer, display, Boolean(prefs.dataSaver)));
     if (canSeamlessSwitch()) {

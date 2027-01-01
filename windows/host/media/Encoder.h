@@ -36,7 +36,7 @@ public:
 
     bool open(ID3D11Device* device, const std::string& backend, int width, int height, int fps, int bitrate,
               ID3D11Device* encodeDevice = nullptr, std::string* err = nullptr,
-              H264Profile h264Profile = H264Profile::Baseline);
+              H264Profile h264Profile = H264Profile::Baseline, bool hdr = false);
     using Packet = std::function<void(const EncodedPacket&)>;
     bool encode(ID3D11Texture2D* texture, int64_t pts, bool key, const Packet& callback,
                 std::string* err = nullptr, bool isStaticSettle = false);
@@ -118,6 +118,7 @@ private:
     bool nvencVbr_ = false;
     bool providesSamples_ = false;
     bool hevc_ = false;
+    bool hdr_ = false;
     bool pendingNeedInput_ = false;
     bool mfStarted_ = false;
 };
@@ -127,7 +128,7 @@ std::unique_ptr<Encoder> selectEncoder(ID3D11Texture2D* sample, UINT vendor, Vid
                                       std::string& implementation, const std::vector<std::string>& failed,
                                       std::string* err = nullptr,
                                       H264Profile h264Profile = H264Profile::Baseline,
-                                      bool keepLocal = false);
+                                      bool keepLocal = false, bool hdr = false);
 std::unique_ptr<Encoder> selectSoftwareEncoder(int width, int height, VideoCodec codec, int fps, int bitrate,
                                                std::string& implementation, const std::vector<std::string>& failed,
                                                std::string* err = nullptr,

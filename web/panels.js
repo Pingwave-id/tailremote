@@ -702,6 +702,15 @@ export function installPanels({
       if (modeButtons[1]) modeButtons[1].setAttribute('aria-pressed', String(Boolean(isSaver)));
     };
     content.append(el('p', t('panel.streamModeDesc'), 'sub'));
+    if (getDisplay()?.hdr === true) {
+      segmentedField(
+        content,
+        t('panel.hdr'),
+        [['off', t('panel.off')], ['on', t('panel.on')]],
+        prefs.hdr ? 'on' : 'off',
+        (v) => preference('hdr', v === 'on'),
+      );
+    }
     segmentedField(
       content,
       t('panel.statsHud'),

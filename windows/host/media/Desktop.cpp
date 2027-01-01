@@ -28,6 +28,7 @@ namespace {
 struct DisplayOwner {
     std::wstring deviceName;
     LUID adapterLuid{};
+    bool hdr = false;
 };
 
 bool sameLuid(LUID a, LUID b) {
@@ -69,7 +70,14 @@ std::vector<DisplayOwner> queryDisplayOwners() {
             }
         }
         if (!seen) {
-            owners.push_back({sourceName.viewGdiDeviceName, paths[i].sourceInfo.adapterId});
+            DISPLAYCONFIG_GET_ADVANCED_COLOR_INFO advColor{};
+            advColor.header.type = DISPLAYCONFIG_DEVICE_INFO_GET_ADVANCED_COLOR_INFO;
+            advColor.header.size = sizeof(advColor);
+            advColor.header.adapterId = paths[i].targetInfo.adapterId;
+            advColor.header.id = paths[i].targetInfo.id;
+            const bool hdr = (DisplayConfigGetDeviceInfo(&advColor.header) == ERROR_SUCCESS) &&
+                             (advColor.advancedColorEnabled != 0);
+            owners.push_back({sourceName.viewGdiDeviceName, paths[i].sourceInfo.adapterId, hdr});
         }
     }
     return owners;
@@ -184,8 +192,10 @@ std::vector<Display> displays(std::string* err) {
             DXGI_ADAPTER_DESC1 ownerGpu = gpu;
             ComPtr<IDXGIOutput1> ownerOutput;
             if (!setHrError(output.As(&ownerOutput), "DXGI output", err)) return {};
+            bool ownerHdr = false;
             for (const auto& owner : owners) {
                 if (_wcsicmp(owner.deviceName.c_str(), desc.DeviceName) != 0) continue;
+                ownerHdr = owner.hdr;
                 if (!sameLuid(owner.adapterLuid, gpu.AdapterLuid)) {
                     ComPtr<IDXGIAdapter1> resolvedAdapter;
                     DXGI_ADAPTER_DESC1 resolvedGpu{};
@@ -228,8 +238,8 @@ std::vector<Display> displays(std::string* err) {
                     WideCharToMultiByte(CP_UTF8, 0, ownerGpu.Description, len, item.gpu.data(), bytes, nullptr, nullptr);
                 }
             }
-            item.hdr = isOutputHdr(item.output ? static_cast<IUnknown*>(item.output.Get())
-                                               : static_cast<IUnknown*>(output.Get()));
+            item.hdr = ownerHdr || isOutputHdr(item.output ? static_cast<IUnknown*>(item.output.Get())
+                                                           : static_cast<IUnknown*>(output.Get()));
             result.push_back(std::move(item));
         }
     }
@@ -258,6 +268,14 @@ std::vector<Display> displays(std::string* err) {
             out->push_back(std::move(item));
             return TRUE;
         }, reinterpret_cast<LPARAM>(&result));
+        for (auto& item : result) {
+            for (const auto& owner : owners) {
+                if (_wcsicmp(owner.deviceName.c_str(), item.name.c_str()) == 0) {
+                    item.hdr = owner.hdr;
+                    break;
+                }
+            }
+        }
     }
     return result;
 }
@@ -327,6 +345,13 @@ float Desktop::querySdrWhiteScale(const std::wstring& gdiDeviceName) {
 
 bool Desktop::queryLiveOutputHdr(LUID adapterLuid, const std::wstring& deviceName,
                                  IDXGIOutput1* fallbackOutput, bool currentHdr) {
+    if (!deviceName.empty()) {
+        for (const auto& owner : queryDisplayOwners()) {
+            if (_wcsicmp(owner.deviceName.c_str(), deviceName.c_str()) == 0) {
+                return owner.hdr;
+            }
+        }
+    }
     ComPtr<IDXGIFactory1> factory;
     if (!deviceName.empty() && SUCCEEDED(CreateDXGIFactory1(IID_PPV_ARGS(&factory))) && factory) {
         ComPtr<IDXGIAdapter1> adapter;
@@ -353,9 +378,9 @@ bool Desktop::queryLiveOutputHdr(LUID adapterLuid, const std::wstring& deviceNam
 }
 
 std::unique_ptr<Desktop> Desktop::create(const Display& display, std::string* err,
-                                         int targetWidth, int targetHeight) {
+                                         int targetWidth, int targetHeight, bool hdrOutput) {
     std::unique_ptr<Desktop> d(new Desktop());
-    if (!d->init(display, err, targetWidth, targetHeight)) return nullptr;
+    if (!d->init(display, err, targetWidth, targetHeight, hdrOutput)) return nullptr;
     return d;
 }
 
@@ -391,7 +416,7 @@ bool Desktop::resizeOutput(int width, int height, std::string* err) {
     return !capturedFrame_ || convert(capturedFrame_.Get(), err, capturedRotation_);
 }
 
-bool Desktop::init(const Display& display, std::string* err, int targetWidth, int targetHeight) {
+bool Desktop::init(const Display& display, std::string* err, int targetWidth, int targetHeight, bool hdrOutput) {
     bounds_ = display.bounds;
     displayName_ = display.name;
     monitorCapture_ = !display.window;
@@ -476,21 +501,31 @@ bool Desktop::init(const Display& display, std::string* err, int targetWidth, in
             normalizeDxgiRotationCode(static_cast<uint32_t>(desc.Rotation), static_cast<uint32_t>(outputRotation_)));
     }
     hdr_ = display.hdr;
-    if (monitorCapture_ && outputDevice_) {
-        hdr_ = isOutputHdr(outputDevice_.Get());
+    if (monitorCapture_) {
+        hdr_ = queryLiveOutputHdr(adapterLuid_, displayName_, outputDevice_.Get(), hdr_);
     }
+    hdrOutput_ = hdrOutput && hdr_ && monitorCapture_;
     sdrWhiteScale_ = hdr_ ? querySdrWhiteScale(displayName_) : 1.0f;
     nextHdrCheckAt_ = GetTickCount64() + 1000;
-    D3D11_TEXTURE2D_DESC target{};
-    target.Width = width_;
-    target.Height = height_;
-    target.MipLevels = target.ArraySize = target.SampleDesc.Count = 1;
-    target.Format = DXGI_FORMAT_NV12;
-    target.BindFlags = D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE;
-    HRESULT texHr = device_->CreateTexture2D(&target, nullptr, &surface_);
-    if (FAILED(texHr)) {
-        target.BindFlags = D3D11_BIND_RENDER_TARGET;
-        texHr = device_->CreateTexture2D(&target, nullptr, &surface_);
+    auto createSurface = [&](DXGI_FORMAT fmt) -> HRESULT {
+        surface_.Reset();
+        D3D11_TEXTURE2D_DESC target{};
+        target.Width = width_;
+        target.Height = height_;
+        target.MipLevels = target.ArraySize = target.SampleDesc.Count = 1;
+        target.Format = fmt;
+        target.BindFlags = D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE;
+        HRESULT hr = device_->CreateTexture2D(&target, nullptr, &surface_);
+        if (FAILED(hr)) {
+            target.BindFlags = D3D11_BIND_RENDER_TARGET;
+            hr = device_->CreateTexture2D(&target, nullptr, &surface_);
+        }
+        return hr;
+    };
+    HRESULT texHr = createSurface(hdrOutput_ ? DXGI_FORMAT_P010 : DXGI_FORMAT_NV12);
+    if (FAILED(texHr) && hdrOutput_) {
+        hdrOutput_ = false;
+        texHr = createSurface(DXGI_FORMAT_NV12);
     }
     if (FAILED(texHr)) {
         if (shouldUseSoftwareGdiFallback(!monitorCapture_, false, true, false)) {
@@ -499,15 +534,35 @@ bool Desktop::init(const Display& display, std::string* err, int targetWidth, in
         return setHrError(texHr, "Create NV12 surface", err);
     }
     if (!initNv12Shader()) {
-        std::string vpErr;
-        if (!initVideoProcessorFallback(w, h, &vpErr)) {
-            if (shouldUseSoftwareGdiFallback(!monitorCapture_, false, true, false)) {
-                return initSoftwareGdiFallback(err, false);
+        if (hdrOutput_) {
+            hdrOutput_ = false;
+            texHr = createSurface(DXGI_FORMAT_NV12);
+            if (FAILED(texHr)) {
+                if (shouldUseSoftwareGdiFallback(!monitorCapture_, false, true, false)) {
+                    return initSoftwareGdiFallback(err, false);
+                }
+                return setHrError(texHr, "Create NV12 surface", err);
             }
-            if (err) *err = std::move(vpErr);
-            return false;
+        }
+        if (!initNv12Shader()) {
+            std::string vpErr;
+            if (!initVideoProcessorFallback(w, h, &vpErr)) {
+                if (shouldUseSoftwareGdiFallback(!monitorCapture_, false, true, false)) {
+                    return initSoftwareGdiFallback(err, false);
+                }
+                if (err) *err = std::move(vpErr);
+                return false;
+            }
         }
     }
+    auto downgradeToSdr = [&]() -> bool {
+        if (!hdrOutput_) return true;
+        hdrOutput_ = false;
+        if (FAILED(createSurface(DXGI_FORMAT_NV12))) return false;
+        if (initNv12Shader()) return true;
+        std::string vpErr;
+        return initVideoProcessorFallback(w, h, &vpErr);
+    };
     if (display.window) {
         graphics_ = GraphicsCapture::create(monitor_, device_.Get(), display.window, false, false, err, nullptr, hdr_);
         if (!graphics_) return false;
@@ -518,7 +573,10 @@ bool Desktop::init(const Display& display, std::string* err, int targetWidth, in
             return false;
         }
         const char* dupOp = "Duplicate desktop output";
-        const HRESULT dupHr = duplicateOutput(&dupOp);
+        HRESULT dupHr = duplicateOutput(&dupOp);
+        if (FAILED(dupHr) && hdrOutput_ && downgradeToSdr()) {
+            dupHr = duplicateOutput(&dupOp);
+        }
         if (SUCCEEDED(dupHr)) {
             secureDupDeadline_ = startDeadlineOnce(0, GetTickCount64(), kSecureDesktopGraceMs);
         } else {
@@ -538,6 +596,9 @@ bool Desktop::init(const Display& display, std::string* err, int targetWidth, in
         }
         if (!openDefaultCapture(false)) {
             bool dupOk = SUCCEEDED(duplicateOutput());
+            if (!dupOk && hdrOutput_ && downgradeToSdr()) {
+                dupOk = SUCCEEDED(duplicateOutput());
+            }
             if (!dupOk) {
                 if (bridgeBorderlessUnsupported_) {
                     triedBorderedBridge_ = true;
@@ -594,6 +655,20 @@ HRESULT Desktop::duplicateOutput(const char** opOut) {
         }
     }
     auto tryDup = [&]() -> HRESULT {
+        if (hdrOutput_) {
+            ComPtr<IDXGIOutput5> output5;
+            if (FAILED(outputDevice_.As(&output5)) || !output5) {
+                return DXGI_ERROR_UNSUPPORTED;
+            }
+            static constexpr DXGI_FORMAT kHdrFormats[] = {
+                DXGI_FORMAT_R16G16B16A16_FLOAT,
+                DXGI_FORMAT_R10G10B10A2_UNORM,
+            };
+            const HRESULT hr1 = output5->DuplicateOutput1(
+                device_.Get(), 0, static_cast<UINT>(std::size(kHdrFormats)), kHdrFormats, &duplication_);
+            if (FAILED(hr1)) duplication_.Reset();
+            return hr1;
+        }
         if (shouldUseDuplicateOutput1(hdr_)) {
             ComPtr<IDXGIOutput5> output5;
             if (SUCCEEDED(outputDevice_.As(&output5)) && output5) {

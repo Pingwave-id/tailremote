@@ -23,15 +23,16 @@ VideoPipeline::VideoPipeline(Display display,
                              std::function<void()> onFatalStop,
                              std::function<void(bool)> onCursorEmbedded,
                              std::function<void(const char*)> onCursorShape,
-                            std::function<void(PixelSize)> onSize)
+                            std::function<void(PixelSize)> onSize, bool hdr)
     : targetBitrate_(std::max(300000, initialBitrate)) {
-    worker_ = std::jthread([this, display, stats = std::move(stats), codec, h264Profile, fitPolicy,
+    worker_ = std::jthread([this, display, stats = std::move(stats), codec, h264Profile, fitPolicy, hdr,
                             onPacket = std::move(onPacket), onSize = std::move(onSize),
                             onBoundsChanged = std::move(onBoundsChanged),
                             onFatalStop = std::move(onFatalStop),
                             onCursorEmbedded = std::move(onCursorEmbedded),
                             onCursorShape = std::move(onCursorShape)](std::stop_token stop) {
         Display currentDisplay = display;
+        bool hdrFallback = false;
         int consecutiveErrors = 0;
         int consecutiveDesktopSwitches = 0;
         bool lastCursorEmbedded = false;
@@ -162,13 +163,26 @@ VideoPipeline::VideoPipeline(Display display,
                     const int initRate = std::max(300000, targetBitrate_.load(std::memory_order_relaxed));
                     const auto targetSize = targetSizeFor(*pendingSwitch, initFps);
                     std::string switchErr;
-                    desktop = Desktop::create(*pendingSwitch, &switchErr, targetSize.width, targetSize.height);
+                    const bool wantHdr = hdr && !hdrFallback && codec == VideoCodec::H265 && pendingSwitch->hdr;
+                    desktop = Desktop::create(*pendingSwitch, &switchErr, targetSize.width, targetSize.height, wantHdr);
                     if (desktop) {
                         encoder = desktop->texture()
                             ? selectEncoder(desktop->texture(), pendingSwitch->vendor, codec,
-                                            initFps, initRate, implementation, failed, &switchErr, h264Profile)
+                                            initFps, initRate, implementation, failed, &switchErr, h264Profile, false, desktop->isHdrOutput())
                             : selectNv12Encoder(desktop->width(), desktop->height(), codec,
                                                 initFps, initRate, implementation, failed, &switchErr, h264Profile);
+                        if (!encoder && desktop->isHdrOutput()) {
+                            hdrFallback = true;
+                            failed.clear();
+                            desktop = Desktop::create(*pendingSwitch, &switchErr, targetSize.width, targetSize.height, false);
+                            if (desktop) {
+                                encoder = desktop->texture()
+                                    ? selectEncoder(desktop->texture(), pendingSwitch->vendor, codec,
+                                                    initFps, initRate, implementation, failed, &switchErr, h264Profile, false, false)
+                                    : selectNv12Encoder(desktop->width(), desktop->height(), codec,
+                                                        initFps, initRate, implementation, failed, &switchErr, h264Profile);
+                            }
+                        }
                     }
                     if (!desktop || !encoder) {
                         if (!desktop && checkThreadInputDesktop().mismatch) {
@@ -214,6 +228,7 @@ VideoPipeline::VideoPipeline(Display display,
                         stats->backend = implementation;
                         stats->width = desktop->width();
                         stats->height = desktop->height();
+                        stats->hdr = desktop->isHdrOutput();
                         stats->targetBitrate = appliedBitrate;
                         stats->error.clear();
                     }
@@ -223,7 +238,8 @@ VideoPipeline::VideoPipeline(Display display,
                 } else {
                     const int initFps = std::max(1, stats->captureFps.load(std::memory_order_relaxed));
                     const auto targetSize = targetSizeFor(currentDisplay, initFps);
-                    desktop = Desktop::create(currentDisplay, &iterErr, targetSize.width, targetSize.height);
+                    const bool wantHdr = hdr && !hdrFallback && codec == VideoCodec::H265 && currentDisplay.hdr;
+                    desktop = Desktop::create(currentDisplay, &iterErr, targetSize.width, targetSize.height, wantHdr);
                     if (!desktop) {
                         iterFailed = true;
                     } else {
@@ -237,6 +253,7 @@ VideoPipeline::VideoPipeline(Display display,
                         std::lock_guard lock(stats->mutex);
                         stats->capture = lastCaptureMode;
                         stats->colorConvert = desktop->colorConvertMode();
+                        stats->hdr = desktop->isHdrOutput();
                     }
 
                     bool valid = false;
@@ -372,9 +389,14 @@ VideoPipeline::VideoPipeline(Display display,
                             if (!encoder) {
                                 encoder = desktop->texture()
                                     ? selectEncoder(desktop->texture(), currentDisplay.vendor, codec,
-                                                    fps, rate, implementation, failed, &encErr, h264Profile)
+                                                    fps, rate, implementation, failed, &encErr, h264Profile, false, desktop->isHdrOutput())
                                     : selectNv12Encoder(desktop->width(), desktop->height(), codec,
                                                         fps, rate, implementation, failed, &encErr, h264Profile);
+                                if (!encoder && desktop->isHdrOutput()) {
+                                    hdrFallback = true;
+                                    recreateRequested = true;
+                                    break;
+                                }
                                 if (!encoder) {
                                     encOk = false;
                                 } else {
@@ -387,6 +409,7 @@ VideoPipeline::VideoPipeline(Display display,
                                     stats->backend = implementation;
                                     stats->width = desktop->width();
                                     stats->height = desktop->height();
+                                    stats->hdr = desktop->isHdrOutput();
                                     stats->targetBitrate = rate;
                                     stats->error.clear();
                                 }

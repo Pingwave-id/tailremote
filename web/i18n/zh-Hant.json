@@ -89,6 +89,7 @@
   "panel.on": "開",
   "panel.sendCad": "傳送 Ctrl+Alt+Del",
   "sas.requiresUnlock": "請在 Windows 端 TailRemote 應用程式中開啟「遠端解鎖」以傳送 Ctrl+Alt+Del。",
+  "panel.hdr": "HDR",
   "panel.advanced": "進階與診斷",
   "panel.relayFixAction": "複製 AI 排錯指令",
   "panel.relayFixCopied": "已複製",

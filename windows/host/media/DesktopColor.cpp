@@ -211,11 +211,11 @@ bool compileHlsl(const char* entry, const char* target, ComPtr<ID3DBlob>& blob) 
 bool Desktop::createOutputViews() {
     D3D11_RENDER_TARGET_VIEW_DESC view{};
     view.ViewDimension = D3D11_RTV_DIMENSION_TEXTURE2D;
-    view.Format = DXGI_FORMAT_R8_UNORM;
+    view.Format = hdrOutput_ ? DXGI_FORMAT_R16_UNORM : DXGI_FORMAT_R8_UNORM;
     if (FAILED(device_->CreateRenderTargetView(surface_.Get(), &view, &yRtv_))) return false;
-    view.Format = DXGI_FORMAT_R8G8_UNORM;
+    view.Format = hdrOutput_ ? DXGI_FORMAT_R16G16_UNORM : DXGI_FORMAT_R8G8_UNORM;
     if (FAILED(device_->CreateRenderTargetView(surface_.Get(), &view, &uvRtv_))) return false;
-    colorConvertMode_ = "hlsl_bt709";
+    colorConvertMode_ = hdrOutput_ ? "hlsl_bt2020_pq" : "hlsl_bt709";
     return true;
 }
 
@@ -269,8 +269,8 @@ bool Desktop::initNv12Shader() {
     }
 
     ComPtr<ID3DBlob> yBlob, uvBlob;
-    if (!compileHlsl("psY", "ps_4_0", yBlob) ||
-        !compileHlsl("psUV", "ps_4_0", uvBlob) ||
+    if (!compileHlsl(hdrOutput_ ? "psYP010" : "psY", "ps_4_0", yBlob) ||
+        !compileHlsl(hdrOutput_ ? "psUVP010" : "psUV", "ps_4_0", uvBlob) ||
         FAILED(device_->CreatePixelShader(yBlob->GetBufferPointer(), yBlob->GetBufferSize(), nullptr, &yPs_)) ||
         FAILED(device_->CreatePixelShader(uvBlob->GetBufferPointer(), uvBlob->GetBufferSize(), nullptr, &uvPs_))) {
         resetNv12Only();
@@ -288,7 +288,7 @@ bool Desktop::initNv12Shader() {
         resetNv12Only();
         return false;
     }
-    colorConvertMode_ = "hlsl_bt709";
+    colorConvertMode_ = hdrOutput_ ? "hlsl_bt2020_pq" : "hlsl_bt709";
     return true;
 }
 

@@ -266,7 +266,8 @@ void registerSessionRoutes(http::Server& srv, bool isDirect, const bool& test,
         }
         std::string sdp, ansErr;
         if (!session->answer(offer.str("sdp"), ip, offer.boolean("audio",false), sdp, ansErr,
-                             codec, preferred, isDirect, hevcLevel, maxWidth, maxHeight, saver.value_or(false))) {
+                             codec, preferred, isDirect, hevcLevel, maxWidth, maxHeight, saver.value_or(false),
+                             offer.boolean("hdr", false))) {
             return failOffer(ansErr.empty() ? "Session offer failed" : ansErr);
         }
         std::vector<std::shared_ptr<Session>> displaced;
@@ -407,6 +408,7 @@ void registerSessionRoutes(http::Server& srv, bool isDirect, const bool& test,
                   .set("targetBitrate", s.targetBitrate)
                   .set("maxBitrate", s.maxBitrate)
                   .set("captureFps", s.captureFps.load())
+                  .set("hdr", s.hdr)
                   .set("totalEncodeTime", s.seconds)
                   .set("error", s.error);
         if (tailVisionEnabled()) doc.root().set("dataSaver", s.motionLimit.load() != 0);

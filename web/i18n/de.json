@@ -89,6 +89,7 @@
   "panel.on": "Ein",
   "panel.sendCad": "Strg+Alt+Entf senden",
   "sas.requiresUnlock": "Aktiviere „Remote-Entsperrung“ in der Windows-App von TailRemote, um Strg+Alt+Entf zu senden.",
+  "panel.hdr": "HDR",
   "panel.advanced": "Erweitert & Diagnose",
   "panel.relayFixAction": "KI-Diagnose-Prompt kopieren",
   "panel.relayFixCopied": "Kopiert",
