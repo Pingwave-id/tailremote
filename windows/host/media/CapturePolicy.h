@@ -13,6 +13,19 @@ enum class DuplicationErrorKind {
     Permanent,
 };
 
+enum class WgcUnsupportedReason {
+    None,
+    Unavailable,
+    BorderlessUnavailable,
+};
+
+enum class BridgeConnectStatus {
+    Connected,
+    Transient,
+    Unsupported,
+    BorderlessUnsupported,
+};
+
 inline constexpr uint64_t kSecureDesktopGraceMs = 2000;
 inline constexpr uint64_t kDesktopFallbackGraceMs = 2000;
 inline constexpr uint64_t kSoftwareBridgeProbeMs = 2000;

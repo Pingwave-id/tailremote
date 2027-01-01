@@ -79,10 +79,14 @@ private:
                                    IDXGIOutput1* fallbackOutput, bool currentHdr);
     static bool isSecureDesktopActive();
     bool init(const Display& display, std::string* err, int targetWidth, int targetHeight);
-    bool openBridge(bool showCursor);
+    bool openBridge(bool showCursor, bool requireBorderless = true);
     ULONGLONG firstWgcFrameBy_{};
+    ULONGLONG firstBridgeFrameBy_{};
     ULONGLONG nextBridgeRetryAt_{};
     bool bridgeUnsupported_ = false;
+    bool bridgeBorderlessUnsupported_ = false;
+    bool triedBorderedBridge_ = false;
+    bool triedBorderedWgc_ = false;
     bool openDefaultCapture(bool showCursor);
     HRESULT duplicateOutput(const char** opOut = nullptr);
     bool ensureCompositedSurface(UINT width, UINT height);

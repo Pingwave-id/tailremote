@@ -532,17 +532,27 @@ bool Desktop::init(const Display& display, std::string* err, int targetWidth, in
             return false;
         }
         if (!openDefaultCapture(false)) {
-            if (rotation != DXGI_MODE_ROTATION_IDENTITY || FAILED(duplicateOutput())) {
-                std::string wgcErr;
-                graphics_ = GraphicsCapture::create(monitor_, device_.Get(), nullptr, false, false, &wgcErr, nullptr, hdr_);
-                if (!graphics_) {
-                    if (shouldUseSoftwareGdiFallback(!monitorCapture_, false, false, true)) {
-                        return initSoftwareGdiFallback(err, true);
-                    }
-                    if (err) *err = std::move(wgcErr);
-                    return false;
+            bool dupOk = rotation == DXGI_MODE_ROTATION_IDENTITY && SUCCEEDED(duplicateOutput());
+            if (!dupOk) {
+                if (bridgeBorderlessUnsupported_) {
+                    triedBorderedBridge_ = true;
                 }
-                firstWgcFrameBy_ = GetTickCount64() + 2000;
+                if (!openBridge(false, false)) {
+                    std::string wgcErr;
+                    if (bridgeBorderlessUnsupported_) {
+                        triedBorderedWgc_ = true;
+                    }
+                    graphics_ = GraphicsCapture::create(monitor_, device_.Get(), nullptr, false, false, &wgcErr, nullptr, hdr_);
+                    if (!graphics_) {
+                        if (shouldUseSoftwareGdiFallback(!monitorCapture_, false, false, true)) {
+                            return initSoftwareGdiFallback(err, true);
+                        }
+                        if (err) *err = std::move(wgcErr);
+                        return false;
+                    }
+                    triedBorderedWgc_ = true;
+                    firstWgcFrameBy_ = GetTickCount64() + 2000;
+                }
             }
         }
     }

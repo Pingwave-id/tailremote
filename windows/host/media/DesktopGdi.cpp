@@ -218,6 +218,9 @@ void Desktop::setSoftwareBridgeRecoveryPolicy(uint64_t probeDelayMs, uint32_t su
 
 bool Desktop::initSoftwareGdiFallback(std::string* err, bool recoverable) {
     wgcBridge_.reset();
+    firstBridgeFrameBy_ = 0;
+    triedBorderedBridge_ = false;
+    triedBorderedWgc_ = false;
     graphics_.reset();
     resetCachedCaptureState();
     outputDevice_.Reset();
