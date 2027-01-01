@@ -13,6 +13,7 @@ import {
   receiveHostUpdate,
   resetHud,
   resetRemoteCursor,
+  syncHdrComposition,
   resolveSlowConnectActions,
   setTouchCursorShape,
   showAuth,
@@ -298,6 +299,7 @@ export function initSession({
     clearFirstFrameWatchdog(session, false);
     session.sendInput?.cancelPending?.();
     if (session === current) {
+      syncHdrComposition(null);
       resetHud();
       getInput().releaseAll();
       getTransfer?.()?.resetSession?.();
@@ -690,6 +692,7 @@ export function initSession({
         stream.addTrack(track);
         if (track.kind === 'video') {
           jb.setReceiver(receiver);
+          syncHdrComposition(session);
           bindStream();
           track.onunmute = () => {
             if (current === session && video.paused) ensureVideoPlaying();
@@ -708,6 +711,7 @@ export function initSession({
         if (current !== session) return;
         lastConnState = pc.connectionState || 'none';
         lastIceState = pc.iceConnectionState || lastIceState;
+        syncHdrComposition(session);
         if (pc.connectionState === 'disconnected' || pc.connectionState === 'failed') resetHud();
         if (pc.connectionState === 'connected') {
           clearAutoReconnect(true);

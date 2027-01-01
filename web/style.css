@@ -149,6 +149,7 @@ body.view-mode {
   pointer-events: none;
   display: block;
 }
+#screen.hdr-gpu { opacity: 0.998; }
 #screen.kb-pan {
   transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1);
 }

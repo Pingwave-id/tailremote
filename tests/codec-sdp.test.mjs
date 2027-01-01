@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { hasMain10HEVC, probeHEVCLevel, setAudioOffer, setViewerOffer, supportsEfficientHEVC } from '../web/codec.js';
+import { hasMain10HEVC, probeHEVCLevel, setAudioOffer, setViewerOffer, shouldPreferHdr, supportsEfficientHEVC } from '../web/codec.js';
 
 function makePc(offerSdp, failPredicate = null) {
   const calls = [];
@@ -225,6 +225,13 @@ const SAFARI_HEVC_SDP = [
   'a=rtpmap:35 H265/90000',
   '',
 ].join('\r\n');
+
+test('switching to an SDR display or Data Saver disables HDR before the offer', () => {
+  const preferHdr = (hdr, dataSaver) => shouldPreferHdr(dataSaver, { hdr }, ['H265'], 'auto', true, true);
+  assert.equal(preferHdr(true, false), true);
+  assert.equal(preferHdr(false, false), false);
+  assert.equal(preferHdr(true, true), false);
+});
 
 test('bare HEVC uses cached WebRTC HDR10 support and offers Main10 even without a level result', async () => {
   let probes = 0;

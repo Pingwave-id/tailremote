@@ -4,6 +4,14 @@ import { formatNetworkPath } from './panels.js';
 
 export const $ = (id) => document.getElementById(id);
 
+export function syncHdrComposition(session, stats) {
+  if (!/\bAndroid\b/i.test(navigator.userAgent || '')) return;
+  if (stats && stats.framesEncoded > 0) session.streamHdr = stats.hdr === true;
+  const state = session?.pc.connectionState;
+  const hdr = session?.streamHdr ?? session?.preferHdr;
+  $('screen').classList.toggle('hdr-gpu', Boolean(hdr) && state !== 'disconnected' && state !== 'failed');
+}
+
 const redactToken = (s) => String(s ?? '').replace(/\btoken=[^\s&'"`,;)\]]+/gi, 'token=<redacted>');
 
 async function copyTextToClipboard(text) {
@@ -337,6 +345,7 @@ export function initOverlay({
               if (generation !== hudGeneration || getCurrent() !== session) return;
               if (rec.framesEncoded === 0) hudPathFetchedAt = 0;
               session.hdr = rec.hdr === true;
+              syncHdrComposition(session, rec);
               hudPath = rec.networkPath || '';
               setRevealRelayState(hudPath);
             })
