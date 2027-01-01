@@ -33,9 +33,13 @@ function installBarDrag(toolbar, clearHideTimer, scheduleHide, restoreStageFocus
   window.addEventListener('resize', resize);
 
   function start(e) {
-    if (!e.isPrimary || e.button !== 0 || pointer) return;
+    if (!e.isPrimary || e.button !== 0) return;
+    if (pointer) finish({ type: 'blur', pointerType: e.pointerType });
     suppressClick = false;
+    resize();
     if (!limit) return;
+    clearHideTimer();
+    viewer.classList.add('bar-dragging');
     pointer = { id: e.pointerId, bar: e.currentTarget, start: e.clientX, offset };
     pointer.bar.addEventListener('lostpointercapture', finish);
     window.addEventListener('blur', finish);
@@ -46,13 +50,12 @@ function installBarDrag(toolbar, clearHideTimer, scheduleHide, restoreStageFocus
 
   function move(e) {
     if (e.pointerId !== pointer.id) return;
+    if (!(e.buttons & 1)) return finish(e);
     const dx = e.clientX - pointer.start;
     if (!pointer.dragging) {
       if (Math.abs(dx) <= 6) return;
       pointer.dragging = true;
       try { pointer.bar.setPointerCapture(e.pointerId); } catch {}
-      clearHideTimer();
-      viewer.classList.add('bar-dragging');
     }
     const x = pointer.offset + dx;
     position(Math.abs(x) <= 18 ? 0 : clamp(x));
@@ -68,18 +71,17 @@ function installBarDrag(toolbar, clearHideTimer, scheduleHide, restoreStageFocus
     window.removeEventListener('pointerup', finish, true);
     window.removeEventListener('pointercancel', finish, true);
     pointer = null;
-    if (!dragging) return;
-    try {
-      if (bar.hasPointerCapture?.(id)) bar.releasePointerCapture(id);
-    } catch {}
-    suppressClick = true;
-    if (e.type !== 'pointerup') {
-      position(Math.round(ratio * limit));
-    } else if (limit) {
-      ratio = offset / limit;
-      writeStorage('localStorage', key, String(ratio));
-    }
     viewer.classList.remove('bar-dragging');
+    if (dragging) {
+      try {
+        if (bar.hasPointerCapture?.(id)) bar.releasePointerCapture(id);
+      } catch {}
+      suppressClick = true;
+      if (limit) {
+        ratio = offset / limit;
+        writeStorage('localStorage', key, String(ratio));
+      }
+    }
     restoreStageFocus(bar);
     if (e.pointerType === 'mouse' && bar === toolbar && toolbar.matches(':hover')) return;
     scheduleHide();
