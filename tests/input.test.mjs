@@ -142,6 +142,40 @@ test('softKeyboard composition defers text until compositionend and cancels clea
   assert.equal(softKeyboard.value, '\u200b');
 });
 
+test('latching Ctrl during soft-keyboard composition flushes the candidate text first', () => {
+  const skListeners = new Map();
+  const softKeyboard = {
+    value: '\u200b',
+    selectionStart: 1,
+    selectionEnd: 1,
+    addEventListener(type, fn) {
+      if (!skListeners.has(type)) skListeners.set(type, new Set());
+      skListeners.get(type).add(fn);
+    },
+    setSelectionRange(start, end) {
+      this.selectionStart = start;
+      this.selectionEnd = end;
+    },
+    focus() {},
+    blur() {},
+  };
+  const emitSK = (type, event = {}) => {
+    for (const fn of skListeners.get(type) ?? []) fn(event);
+  };
+  const { sent, input } = createStageHarness({ softKeyboard });
+  globalThis.document.activeElement = softKeyboard;
+
+  emitSK('compositionstart');
+  softKeyboard.value = '\u200bc';
+  input.toggleModifier('ControlLeft');
+
+  assert.deepEqual(sent[0], { type: 'text', text: 'c' });
+  assert.equal(sent.at(-1).type, 'key');
+  assert.equal(sent.at(-1).action, 'down');
+  assert.equal(sent.at(-1).code, 'ControlLeft');
+  assert.equal(softKeyboard.value, '\u200b');
+});
+
 test('mouseGain scales smoothly by pointer speed and ignores frame width', () => {
   const near = (actual, expected) => assert.ok(Math.abs(actual - expected) < 1e-9, `${actual} != ${expected}`);
   // Below the 0.35 px/ms threshold, gain stays 1 at any frame width
