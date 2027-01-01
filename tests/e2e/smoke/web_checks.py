@@ -263,13 +263,11 @@ def run_touch_cursor_pulse_check(
             {
                 "source": """(() => {
                   window.__touchBtnEvents = [];
-                  window.__touchInputOpen = false;
                   RTCPeerConnection.prototype.createOffer = () => new Promise(() => {});
                   const origCreateDC = RTCPeerConnection.prototype.createDataChannel;
                   RTCPeerConnection.prototype.createDataChannel = function (label, opts) {
                     if (label === 'input') {
-                      window.__touchInputOpen = true;
-                      return {
+                      return window.__touchChannel = {
                         label,
                         readyState: 'open',
                         bufferedAmount: 0,
@@ -299,7 +297,7 @@ def run_touch_cursor_pulse_check(
         )
         cdp.call("Page.navigate", {"url": f"{base_url}/display/touch-1"}, session_id=touch_sid)
         wait_until(
-            lambda: cdp.evaluate("window.__touchInputOpen === true && !!document.getElementById('touchCursor')", touch_sid),
+            lambda: cdp.evaluate("!!window.__touchChannel && !!document.getElementById('touchCursor')", touch_sid),
             "Timed out loading touch-1 in mobile emulator",
         )
         cdp.evaluate(
@@ -319,6 +317,26 @@ def run_touch_cursor_pulse_check(
             lambda: cdp.evaluate("!document.getElementById('touchCursor').hidden", touch_sid),
             "Timed out waiting for touchCursor to become visible",
         )
+
+        def cursor_art(shape: str) -> str:
+            return cdp.evaluate(
+                """(async shape => {
+                  const bytes = new TextEncoder().encode(shape);
+                  await window.__touchChannel.onmessage({data: new Uint8Array([0x11, bytes.length, ...bytes])});
+                  if (document.getElementById('stage').style.cursor !== shape) throw Error(shape);
+                  const el = document.getElementById('touchCursor');
+                  const style = getComputedStyle(el);
+                  return [el.querySelector('svg').innerHTML, style.getPropertyValue('--cx'),
+                          style.getPropertyValue('--cy')].join('|');
+                })('%s')""" % shape,
+                touch_sid,
+            )
+
+        horizontal = cursor_art('ew-resize')
+        vertical = cursor_art('ns-resize')
+        if horizontal == vertical or cursor_art('col-resize') != horizontal or cursor_art('row-resize') != vertical:
+            raise RuntimeError("Touch resize cursor artwork or hotspot mismatch")
+        cursor_art('default')
 
         def cursor_state() -> dict[str, Any]:
             return cdp.evaluate(

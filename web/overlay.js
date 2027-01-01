@@ -696,6 +696,8 @@ export function initOverlay({
       return;
     }
     touchCursor.style.display = '';
+    if (shape === 'col-resize') shape = 'ew-resize';
+    if (shape === 'row-resize') shape = 'ns-resize';
     const key = TOUCH_CURSORS[shape] ? shape : 'default';
     if (key === activeTouchCursorShape) return;
     activeTouchCursorShape = key;
