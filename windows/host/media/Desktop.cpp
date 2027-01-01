@@ -382,7 +382,8 @@ bool Desktop::resizeOutput(int width, int height, std::string* err) {
     surface_ = std::move(surface);
     width_ = width;
     height_ = height;
-    if (!initNv12Shader()) {
+    const bool shaderReady = linearSampler_ ? createOutputViews() : initNv12Shader();
+    if (!shaderReady) {
         const UINT nativeW = std::max<LONG>(2, bounds_.right - bounds_.left);
         const UINT nativeH = std::max<LONG>(2, bounds_.bottom - bounds_.top);
         if (!initVideoProcessorFallback(nativeW, nativeH, err)) return false;

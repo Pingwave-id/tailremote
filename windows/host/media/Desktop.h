@@ -101,6 +101,7 @@ private:
     void releaseSoftwareGdi();
     CaptureResult captureSoftwareGdi(unsigned timeout, bool showCursor, std::string* err);
     bool initNv12Shader();
+    bool createOutputViews();
     bool initVideoProcessorFallback(UINT srcWidth, UINT srcHeight, std::string* err);
     bool canRotateDxgi() const;
     ID3D11ShaderResourceView* resolveSourceSrv(ID3D11Texture2D* texture, const D3D11_TEXTURE2D_DESC& srcDesc,
